@@ -27,44 +27,50 @@ these subpoints only earn a light; claiming the sun would assert more than the
 subpoints prove. The objection below goes the other way and denies even the
 light.
 
-```world
+```ts
 // Before execution, the compiler rejects unbound names, missing links, and
 // hard contradictions that are clearly unintentional.
 
 // The world: me is a reference, i is my private copy, you is a shell that has
 // to be asserted into before it can be anything.
-assert(that = me is person)
-assert(that = i is lamp)
-assert(that = you is shell)
 
-prove(that = you is a light):
+// semicolon is optional, it allows for multiple statements on one line.
 
+// this example code doesn't exactly prove anything as the starting conditions are not enough to prove any claim really
+
+me is person;
+i is lamp;
+you is shell;
+
+claim(you is light):
     // 1. Light. `give` moves: the light leaves i and becomes an effect on you.
-    prove(that = you has(light)):
-        assert(that = i has(light))
-        with carries(i.light):
-            give(you)
+    claim(you has light):
+        assert(i has light);
+        i can give light;
+        i give you;
 
     // 2. Warmth. `tell` copies: i keeps warmth and you also has it.
-    prove(that = you has(warmth)):
-        assert(that = i has(warmth))
-        with carries(i.warmth):
-            tell(you)
+    claim(you has warmth):
+        assert(i has warmth);
+        i can tell warmth;
+        i tell you;
 
     // 3. Roundness. `show` shares one property seen from both sides.
-    prove(that = you has(shape = round)):
-        assert(that = i has(shape = round))
-        with carries(i.shape):
-            show(you)
+    claim(you has(shape = round)):
+        assert(i has(shape = round));
+        i can show shape;
+        i show you;
 
     // 4. Glow. A loop re-derives its body each pass. Three identical proofs
     // coexist: repetition alone neither accumulates nor conflicts.
-    prove(that = you has(glow)):
-        repeat 3:
+    claim(you has glow):
+        immuable counter is 3;
+        until counter is 0:
+            counter is counter - 1;
             when i is lamp:
-                assert(that = i has(glow))
-                with carries(i.glow):
-                    tell(you)
+                assert(i has glow);
+                i can tell glow;
+                i tell you;
 
     // Each subpoint settled into this scope because this scope is still
     // unproven: promotion climbs to the nearest unproven ancestor, and proven
@@ -72,7 +78,7 @@ prove(that = you is a light):
     //
     // The subpoints are proven. This line states what they amount to, and the
     // scope closing is what settles the claim.
-    assert(that = you is a light)
+    assert(you is light);
 
 // ---- Objections ----
 
@@ -82,13 +88,13 @@ prove(that = you is a light):
 // Discarded is not disproven: the assertion becomes neither valid nor invalid,
 // and remains as history.
 when you is a room:
-    assert(that = you is not a light)
+    assert(you is not light)
 
 // Second objection, falling from inside: a direct `x` / `not x` pair in one
 // scope is a conflict at that scope's own layer. Same outcome, one layer lower.
 when you is closed:
-    assert(that = you is bright)
-    assert(that = you is not bright)
+    assert(you is bright)
+    assert(you is not bright)
 
 // Disproof climbs only through provability-dependence. An ancestor that needed
 // the objection's existence or execution survives; one asserting `the
@@ -111,7 +117,7 @@ when you is closed:
 // survives isolation.
 when i is silent:
     isolate(you)
-    assert(that = you has(light))     // still describable
+    assert(you has light)     // still describable
     // with carries(i.glow):
     //     give(you)                  // rejected: you would be a verb target
     // you tell me                    // rejected: you would be a verb subject
@@ -120,35 +126,38 @@ when i is silent:
 // their properties become mutual, so heaviness crosses without a carry.
 when i is mirror:
     fuse(i, you)
-    assert(that = i is heavy)
-    assert(that = you is heavy)       // follows from the fusion
+    assert(i is heavy)
+    assert(you is heavy)       // follows from the fusion
 
 // A subpoint that cannot be proven is an error. The error is greedy: inside
 // the hypothesis it takes over instead of travelling beside the proved fact.
 when i is cold:
-    assert(that = i is lamp)
-    with carries(i.ice):              // error: i has no ice to carry
-        give(you)
+    assert(i is lamp)
+    i can give ice;
+    i give you;
 
 // An expected error belongs to the hypothesis and stops there.
 when i is cold:
     expect error
-    assert(that = i is lamp)
-    with carries(i.ice):              // expected: goes no further
-        give(you)
+    assert(i is lamp)
+    i can give ice; // I don't have ice anymore
+    i give you;
 
 // Retraction withdraws a statement; it does not disprove it. Removing the
 // promoted light from this layer leaves the subproof that produced it intact.
-retract(that = you has(light))
+retract(you has light)
 
 // Optional edges between statements:
-//   relate(proof(you has(warmth)), effect(you has(glow)))
-//   contradict(hypothesis(you is a room), proof(you is a light))
-//
-// `relate` only supports. `contradict` is the edge that can disprove a layer.
+relate(you has warmth, you has glow);
+contradict(you is room, you is light);
 
-// If two proven statements conflict in world itself, the conclusion is
-// `world is false`. That is the ending the argument reached, not a crash.
+// Functions and execution
+
+hypothesis(example):
+    prove();
+
+example();
+
 ```
 
 ## What it covers
