@@ -72,9 +72,9 @@ claim(you is light):
                 i can grant glow;
                 i grant you;
 
-    // Each subpoint settled into this scope because this scope is still
-    // unproven: promotion climbs to the nearest unproven ancestor, and proven
-    // ancestors are transparent.
+    // Each subpoint settled into this scope because a proof promotes to its
+    // nearest enclosing hypothesis. Gates are not hypotheses, so they are
+    // skipped on the way up.
     //
     // The subpoints are proven. This line states what they amount to, and the
     // scope closing is what settles the claim.
@@ -87,12 +87,12 @@ claim(you is light):
 // hold both, so the hypothesis is disproven and its subtree is discarded.
 // Discarded is not disproven: the assertion becomes neither valid nor invalid,
 // and remains as history.
-when you is room:
+if you is room:
     assert(you is not light)
 
 // Second objection, falling from inside: a direct `x` / `not x` pair in one
 // scope is a conflict at that scope's own layer. Same outcome, one layer lower.
-when you is closed:
+if you is closed:
     assert(you is bright)
     assert(you is not bright)
 
@@ -101,8 +101,8 @@ when you is closed:
 // objection is false` becomes proven. A disproven proof can also be re-proven,
 // and the re-proof may be forced:
 //
-//   when you is room:
-//       if you is not light:
+//   if you is room:
+//       when you is not light:
 //           prove(that = you is light)
 //
 // The forcing is fragile only from the outside: a later hypothesis that is not
@@ -115,7 +115,7 @@ when you is closed:
 // cut, not a verb; the absence of verb edges is the proof, so no
 // `assert(you is isolated)` is needed. The claim is about description, so it
 // survives isolation.
-when i is silent:
+if i is silent:
     isolate(you)
     assert(you has light)     // still describable
     // with carries(i.glow):
@@ -124,20 +124,20 @@ when i is silent:
 
 // Fusion is a soft link, not a merge. i and you keep their identities and
 // their properties become mutual, so heaviness crosses without a carry.
-when i is mirror:
+if i is mirror:
     fuse(i, you)
     assert(i is heavy)
     assert(you is heavy)       // follows from the fusion
 
 // A subpoint that cannot be proven is an error. The error is greedy: inside
 // the hypothesis it takes over instead of travelling beside the proved fact.
-when i is cold:
+if i is cold:
     assert(i is lamp)
     i can give ice;
     i give you;
 
 // An expected error belongs to the hypothesis and stops there.
-when i is cold:
+if i is cold:
     expect error
     assert(i is lamp)
     i can give ice; // I don't have ice anymore
@@ -167,17 +167,17 @@ example();
 | Claim with subpoints | `claim(you is light)` |
 | World, `me`, private `i`, shell `you` | opening assertions |
 | Scope closure and promotion | the claim and its four subpoints |
-| Nearest unproven ancestor | comment before the closing assertion |
+| Promotion to nearest hypothesis | comment before the closing assertion |
 | Carry, entitlement, provenance | every `with carries(...)` |
 | Move / copy / share | `give` / `grant` / `share` |
 | Effects as instant proofs | every delivered carry |
 | Loops, coexistence | subpoint 4 |
-| Conflict and discarded subtree | `when you is room` |
-| Self-contradicting scope | `when you is closed` |
+| Conflict and discarded subtree | `if you is room` |
+| Self-contradicting scope | `if you is closed` |
 | Dependency modes, forced re-proof | comment under the objections |
-| Isolation, both sides | `when i is silent` |
-| Fusion | `when i is mirror` |
-| Errors, greedy and expected | the two `when i is cold` blocks |
+| Isolation, both sides | `if i is silent` |
+| Fusion | `if i is mirror` |
+| Errors, greedy and expected | the two `if i is cold` blocks |
 | Retraction without disproof | `retract(you has light)` |
 | Statement edges | the commented `relate` / `contradict` lines |
 | Root disproof | closing comment |
@@ -187,6 +187,9 @@ example();
 
 - Blocks: a trailing `:` plus indentation. `grammar.ct` records each line's
   leading whitespace; the AST builder nests by column.
+- Block heads: `if` opens a hypothesis and assumes its condition; `when` is a
+  gate that runs only if its condition is already proven; `until` loops while
+  its condition holds.
 - Statements: `;` separates statements on a line and a trailing `;` is
   optional. Every file ends with a line break.
 - Comments: `//` to the end of the line, including after a statement.
