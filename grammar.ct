@@ -1,0 +1,82 @@
+# world.execute(me) — parser grammar
+
+# Line-oriented: a line break is significant, spaces and tabs are not.
+# A line may hold several statements separated by `;`, and the trailing `;`
+# is optional. Every line, including the last, ends with a line break.
+# Blocks are introduced by a trailing `:` and are indentation-scoped. The
+# grammar keeps that structure flat: it captures each line's leading
+# whitespace as an `indent` token, and the AST builder nests lines by their
+# column. ClemToken has no INDENT/DEDENT machinery, so column comparison is
+# the honest place to do it.
+
+
+# Specs
+$spacing: horizontal
+$comment: \/\/
+$word: [a-zA-Z_][a-zA-Z0-9_]*
+$number: [0-9]+
+$indent: [ \t]+
+$eol: [ \t]*;?[ \t]*[\r\n]+
+
+$lparen:simple: (
+$rparen:simple: )
+$comma:simple: ,
+$semi:simple: ;
+$colon:simple: :
+
+# Program: one or more lines. The `$explicit:` group turns off implicit
+# whitespace skipping so `$[indent]` sees the spaces at the start of a line
+# instead of having them skipped before the line rule runs.
+@program: $explicit:(@line)+
+@line: [@indented_line | @flat_line | @blank_line]
+@indented_line: $[indent] $implicit:(@line_body) $[eol]
+@flat_line: $implicit:(@line_body) $[eol]
+@blank_line: $[eol]
+
+@line_body: @statement ($[semi] @statement)*
+
+@statement: [@header | @call | @declaration | @expect_stmt | @claim]
+
+# Headers: a statement that opens an indented block
+@header: [@keyword_header | @with_header | @call_header]
+@call_header: @call $[colon]
+@keyword_header: @header_kw @claim $[colon]
+@header_kw: [when | if | until]
+@with_header: with carries $[lparen] (@args)? $[rparen] $[colon]
+
+# Calls: `claim(...)`, `assert(...)`, `prove(...)`, `example()`, `give(you)`,
+# `isolate(x)`, `fuse(a, b)`, `retract(claim)`, `relate(a, b)`, ...
+@call: @callable $[lparen] (@args)? $[rparen]
+@callable: @path
+@args: @arg ($[comma] @arg)*
+@arg: [@named_arg | @claim | @expression]
+@named_arg: @word = @arg_value
+@arg_value: [@claim | @expression]
+
+# Declarations and directives
+@declaration: permanent @path is @expression
+@expect_stmt: expect error
+
+# Claims: `not` negates a whole claim; `is not` negates a description
+@claim: (not)? @simple_claim (@logic @simple_claim)*
+@logic: [and | or]
+@simple_claim: @subject @predicate
+
+@subject: @path
+@predicate: [@is_clause | @has_clause | @can_clause | @action_clause]
+
+@is_clause: is (not)? @expression
+@has_clause: has [@property_group | @value]
+@property_group: $[lparen] [@property | @value] $[rparen]
+@property: @word = @value
+@can_clause: can @verb @value
+@action_clause: @verb @value
+@verb: [give | grant | share]
+
+# Values
+@expression: @term ([+ | -] @term)*
+@term: @value
+@value: [@number | @path]
+@path: @word (. @word)*
+@word: $[word]
+@number: $[number]
