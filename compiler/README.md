@@ -80,5 +80,7 @@ shadows a parent truth without mutating the parent.
 - An unexpected error takes over its hypothesis; `expect error` absorbs it.
 - Fusion makes properties mutual by lookup without merging identities.
 
-`../syntax.md` is the manual fixture: its first `ts` block parses and runs with
-one unexpected error (inside `if i is cold`) and one expected error.
+`../sample.world` is the canonical sample: it runs to `world is true` and covers
+claims and promotion, the three verbs, loops, both objections, isolation, fusion,
+errors, retraction, statement edges, and functions. `../syntax.md` remains the
+draft syntax manual; its first `ts` block is the same argument in sketch form.

@@ -1,0 +1,124 @@
+// The canonical sample: one claim, earned from four subpoints, then attacked.
+// Everything here is executable; the commented statements are the forms the
+// language rejects, plus the forced re-proof the runtime does not implement
+// yet.
+//
+//   compiler\run.ps1 run sample.world
+//   compiler\run.ps1 run --detailed-full sample.world
+
+// The world. `me` is the reference, `i` is my private copy, and `you` is the
+// shell, which has to be asserted into before it can be anything.
+me is person;
+i is lamp;
+you is shell;
+
+// The claim. Its four subpoints are proven first; the closing assertion states
+// what they amount to. Closing the scope offers the whole argument one layer up.
+claim(you is light):
+    // 1. Light. `give` moves: the light leaves i and becomes an effect on you.
+    claim(you has light):
+        assert(i has light);
+        i can give light;
+        i give you;
+
+    // 2. Warmth. `grant` copies: i keeps warmth and you also has it.
+    claim(you has warmth):
+        assert(i has warmth);
+        i can grant warmth;
+        i grant you;
+
+    // 3. Roundness. `share` shares one property seen from both sides.
+    claim(you has(shape = round)):
+        assert(i has(shape = round));
+        i can share shape;
+        i share you;
+
+    // 4. Glow. A loop re-derives its body each pass. Three identical proofs
+    // coexist: repetition alone neither accumulates nor conflicts.
+    claim(you has glow):
+        permanent counter is 3;
+        until counter is 0:
+            counter is counter - 1;
+            when i is lamp:
+                assert(i has glow);
+                i can grant glow;
+                i grant you;
+
+    // A proof promotes to its nearest enclosing hypothesis. Gates are not
+    // hypotheses, so they are skipped on the way up.
+    assert(you is light);
+
+// ---- Objections ----
+
+// First objection: you is only a room, not a light. A hypothesis may assert
+// against the claim. The conflict is judged at the layer that would hold both,
+// so the hypothesis is disproven and its subtree is discarded. Discarded is not
+// disproven: the assertion becomes neither valid nor invalid, and remains as
+// history.
+if you is room:
+    assert(you is not light)
+
+// Second objection, falling from inside: a direct `x` / `not x` pair in one
+// scope is a conflict at that scope's own layer. Same outcome, one layer lower.
+if you is closed:
+    assert(you is bright)
+    assert(you is not bright)
+
+// Disproof climbs only through provability-dependence. A disproven proof can be
+// re-proven, and the re-proof may be forced:
+//
+//   if you is room:
+//       when you is not light:
+//           prove(that = you is light)
+//
+// The forcing is fragile only from the outside: a later hypothesis that is not
+// a child of the accepting layer can conflict with the forced claim and
+// collapse the chain.
+
+// ---- Stress tests ----
+
+// Isolation removes participation, not existence. `isolate` is a structural
+// cut, not a verb; the absence of verb edges is the proof, so no
+// `assert(you is isolated)` is needed. The claim is about description, so it
+// survives isolation.
+if i is silent:
+    isolate(you)
+    assert(you has light)      // still describable
+    // i give you              // rejected: you would be a verb target
+    // you grant me            // rejected: you would be a verb subject
+
+// Fusion is a soft link, not a merge. i and you keep their identities and their
+// properties become mutual, so heaviness crosses without a carry.
+if i is mirror:
+    fuse(i, you)
+    assert(i is heavy)
+    when you is heavy:         // read through the fusion, not from a copy
+        assert(you is heavy)
+
+// A subpoint that cannot be proven is an error. The error is greedy: inside the
+// hypothesis it takes over instead of travelling beside the proved fact.
+if i is cold:
+    assert(i is lamp)
+    i can give ice;
+    i give you;
+
+// An expected error belongs to the hypothesis and stops there.
+if i is cold:
+    expect error
+    assert(i is lamp)
+    i can give ice;            // I don't have ice anymore
+    i give you;
+
+// Retraction withdraws a statement; it does not disprove it. Removing the
+// promoted light from this layer leaves the subproof that produced it intact.
+retract(you has light)
+
+// Optional edges between statements.
+relate(you has warmth, you has glow);
+contradict(you is room, you is light);
+
+// Functions and execution.
+hypothesis(example):
+    prove();
+
+example();

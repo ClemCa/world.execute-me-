@@ -6,7 +6,8 @@ INDENT/DEDENT tokens; the AST builder nests by column.
 
 The program argues one claim and then attacks it. Each feature appears where the
 argument needs it, rather than as a tour. It is meant to exercise the semantics
-in `draft.md`, not to be an executable test.
+in `draft.md`, not to be an executable test. The complete, executable form of
+this example is `sample.world`.
 
 ## The argument
 
