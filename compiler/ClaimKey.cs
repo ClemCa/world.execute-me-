@@ -143,12 +143,32 @@ public static class ClaimKey
         }
     }
 
+    //! canonical negation. a simple `is` claim carries its negation after the
+    //! verb, so toggling that one word is the exact complement. a compound claim
+    //! negates as a whole; toggling one disjunct would name a different claim.
+    //! every other predicate also negates by an outer `not`.
     public static string NegateKey(string key)
     {
         if (key.StartsWith("not "))
         {
             return key[4..];
         }
+
+        if (!key.Contains(" and ", StringComparison.Ordinal)
+            && !key.Contains(" or ", StringComparison.Ordinal))
+        {
+            var isIndex = key.IndexOf(" is ", StringComparison.Ordinal);
+            if (isIndex >= 0)
+            {
+                var after = isIndex + 4;
+                if (key.Length >= after + 4 && key.AsSpan(after, 4).SequenceEqual("not "))
+                {
+                    return key.Remove(after, 4);
+                }
+                return key.Insert(after, "not ");
+            }
+        }
+
         return "not " + key;
     }
 }

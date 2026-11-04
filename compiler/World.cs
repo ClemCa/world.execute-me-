@@ -1,48 +1,62 @@
 namespace WorldExecuteMe.Compiler;
 
 //! the world model: persistent layers with structural truths.
-//! each scope owns a parent pointer plus a diff of its own truths.
-//! lookup walks up; promotion writes into the nearest unproven ancestor.
+//! each scope owns a parent pointer plus a diff of its own truths, removals,
+//! isolation, fusions, and permanents. lookup walks up; a removal in a child
+//! shadows the parent without mutating it. promotion writes into the nearest
+//! open ancestor.
 public sealed class World
 {
     private readonly List<Layer> allLayers = [];
-    private readonly List<Layer> hypothesisStack = [];
-    private Layer root;
+    private readonly List<Layer> stack = [];
+    private readonly Layer root;
     private Layer current;
 
     public World()
     {
-        root = CreateLayer("root", LayerKind.Root, null);
+        root = NewLayer("root", LayerKind.Root, null, register: true);
         current = root;
     }
 
-    private Layer CreateLayer(string label, LayerKind kind, Layer? parent)
+    private Layer NewLayer(string label, LayerKind kind, Layer? parent, bool register)
     {
         var layer = new Layer(label, kind, parent ?? current);
-        allLayers.Add(layer);
+        if (register)
+        {
+            allLayers.Add(layer);
+        }
         return layer;
     }
 
-    public void EnterClaim(string label) => EnterHypothesis(label, LayerKind.Claim);
-    public void EnterIf(string label) => EnterHypothesis(label, LayerKind.If);
-    public void EnterUntil(string label) => EnterHypothesis(label, LayerKind.Until);
-    public void EnterFunction(string label) => EnterHypothesis(label, LayerKind.Function);
-    public void EnterCarry(string label) => EnterHypothesis(label, LayerKind.Carry);
-
-    private void EnterHypothesis(string label, LayerKind kind)
+    private void Enter(string label, LayerKind kind, bool register = true)
     {
-        var layer = CreateLayer(label, kind, current);
-        hypothesisStack.Add(current);
+        var layer = NewLayer(label, kind, current, register);
+        stack.Add(current);
         current = layer;
+    }
+
+    public void EnterClaim(string label) => Enter(label, LayerKind.Claim);
+    public void EnterIf(string label) => Enter(label, LayerKind.If);
+    public void EnterUntil(string label) => Enter(label, LayerKind.Until);
+    public void EnterFunction(string label) => Enter(label, LayerKind.Function);
+
+    //! a loop pass is a real scope for conflicts and errors, but it is not a
+    //! branch the debugger should list one thousand times. keep it out of the
+    //! layer history; its truths merge into the loop layer instead. the pass
+    //! may override the loop layer's own state, because the later pass wins.
+    public void EnterIteration(string label, Layer loopLayer)
+    {
+        Enter(label, LayerKind.Iteration, register: false);
+        current.OverrideLayer = loopLayer;
     }
 
     public Layer ExitCurrent()
     {
         var exited = current;
-        current = hypothesisStack.Count > 0 ? hypothesisStack[^1] : root;
-        if (hypothesisStack.Count > 0)
+        current = stack.Count > 0 ? stack[^1] : root;
+        if (stack.Count > 0)
         {
-            hypothesisStack.RemoveAt(hypothesisStack.Count - 1);
+            stack.RemoveAt(stack.Count - 1);
         }
         return exited;
     }
@@ -52,17 +66,80 @@ public sealed class World
     public IReadOnlyList<Layer> AllLayers => allLayers;
 
     public bool IsProven(string key) => FindTruth(key) is not null;
-    public bool TryGetValue(string key, out Truth? truth) => (truth = FindTruth(key)) is not null;
 
-    public Truth? FindTruth(string key)
+    public bool Holds(SimpleClaim simple)
     {
-        var layer = current;
-        while (layer is not null)
+        var key = ClaimKey.Of(new Claim(false, [new ClaimPart(LogicOp.And, simple)]));
+        return FindTruth(key) is not null;
+    }
+
+    public Truth? FindTruth(string key) => FindTruthFrom(current, key);
+
+    //! direct lookup first, then one fusion hop. a fused identity can use the
+    //! other's properties without either identity becoming the other.
+    public Truth? FindTruthFrom(Layer start, string key)
+    {
+        var direct = FindDirectTruth(start, key);
+        if (direct is not null)
         {
-            if (layer.Status == LayerStatus.Disproven || layer.Status == LayerStatus.Errored)
+            return direct;
+        }
+
+        //! a local removal is final for this key: do not resurrect it through a
+        //! fused identity.
+        if (IsShadowed(start, key))
+        {
+            return null;
+        }
+
+        var space = key.IndexOf(' ');
+        if (space <= 0)
+        {
+            return null;
+        }
+
+        var subject = key[..space];
+        var rest = key[space..];
+
+        for (var layer = start; layer is not null; layer = layer.Parent)
+        {
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
             {
-                layer = layer.Parent;
                 continue;
+            }
+
+            foreach (var (a, b) in layer.Fusions)
+            {
+                var alias = subject == a ? b : subject == b ? a : null;
+                if (alias is null)
+                {
+                    continue;
+                }
+
+                var found = FindDirectTruth(start, alias + rest);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static Truth? FindDirectTruth(Layer start, string key)
+    {
+        for (var layer = start; layer is not null; layer = layer.Parent)
+        {
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
+            {
+                continue;
+            }
+
+            //! a child removal shadows the parent for this scope only.
+            if (layer.Removed.Contains(key))
+            {
+                return null;
             }
 
             var found = layer.Own.FirstOrDefault(t => t.Key == key);
@@ -70,76 +147,144 @@ public sealed class World
             {
                 return found;
             }
-            layer = layer.Parent;
         }
+
         return null;
     }
 
-    public Truth? FindLocalTruth(string key)
+    private static bool IsShadowed(Layer start, string key)
     {
-        return current.Own.FirstOrDefault(t => t.Key == key);
+        for (var layer = start; layer is not null; layer = layer.Parent)
+        {
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
+            {
+                continue;
+            }
+
+            if (layer.Removed.Contains(key))
+            {
+                return true;
+            }
+
+            if (layer.Own.Any(t => t.Key == key))
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
-    public void AddTruth(Truth truth)
+    private static Truth? FindDirectTruthWithLayer(Layer start, string key, out Layer? holder)
+    {
+        for (var layer = start; layer is not null; layer = layer.Parent)
+        {
+            holder = layer;
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
+            {
+                continue;
+            }
+
+            if (layer.Removed.Contains(key))
+            {
+                holder = null;
+                return null;
+            }
+
+            var found = layer.Own.FirstOrDefault(t => t.Key == key);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        holder = null;
+        return null;
+    }
+
+    public bool AddTruth(Truth truth)
     {
         if (current.Own.Any(t => t.Key == truth.Key))
         {
-            return;
+            return true;
         }
 
         var counterpart = ClaimKey.NegateKey(truth.Key);
-        if (FindTruth(counterpart) is not null)
+        var found = FindDirectTruthWithLayer(current, counterpart, out var holder);
+        if (found is not null)
         {
-            current.Status = LayerStatus.Disproven;
-            return;
+            //! a later loop pass may replace the loop's own earlier result.
+            if (holder is null || !ReferenceEquals(holder, current.OverrideLayer))
+            {
+                current.Status = LayerStatus.Disproven;
+                return false;
+            }
         }
 
+        current.Removed.Remove(truth.Key);
         current.Own.Add(truth);
+        return true;
     }
 
-    public void RemoveTruth(string key)
+    //! removal is local: a truth owned here disappears, an inherited truth is
+    //! shadowed by a tombstone here. the parent is never mutated.
+    public bool RemoveTruth(string key)
     {
-        current.Own.RemoveAll(t => t.Key == key);
+        var truth = FindDirectTruthWithLayer(current, key, out var holder);
+        if (truth is null || holder is null)
+        {
+            return false;
+        }
+
+        if (ReferenceEquals(holder, current))
+        {
+            holder.Own.Remove(truth);
+        }
+        else
+        {
+            current.Removed.Add(key);
+        }
+        return true;
     }
 
-    public void MarkIsolated(string entity)
-    {
-        current.Isolated.Add(entity);
-    }
+    public void MarkIsolated(string entity) => current.Isolated.Add(entity);
 
     public bool IsIsolated(string entity)
     {
-        var layer = current;
-        while (layer is not null)
+        for (var layer = current; layer is not null; layer = layer.Parent)
         {
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
+            {
+                continue;
+            }
             if (layer.Isolated.Contains(entity))
             {
                 return true;
             }
-            layer = layer.Parent;
         }
         return false;
     }
 
-    public void Fuse(string a, string b)
-    {
-        current.Fusions.Add((a, b));
-    }
+    public void Fuse(string a, string b) => current.Fusions.Add((a, b));
 
     public bool AreFused(string a, string b)
     {
-        var layer = current;
-        while (layer is not null)
+        for (var layer = current; layer is not null; layer = layer.Parent)
         {
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
+            {
+                continue;
+            }
             if (layer.Fusions.Any(f => (f.Item1 == a && f.Item2 == b) || (f.Item1 == b && f.Item2 == a)))
             {
                 return true;
             }
-            layer = layer.Parent;
         }
         return false;
     }
 
+    //! a proof settles at the nearest open ancestor. premises assumed by an
+    //! `if` are not proofs and do not travel; everything else does.
     public void Promote(Layer from)
     {
         if (from.Parent is null)
@@ -155,76 +300,72 @@ public sealed class World
 
         foreach (var truth in from.Own)
         {
-            if (from.Kind == LayerKind.If && truth.Key == from.Premise)
+            if (from.Premises.Contains(truth.Key))
             {
                 continue;
             }
 
-            if (target.Own.Any(t => t.Key == truth.Key))
+            if (FindDirectTruth(target, truth.Key) is not null)
             {
                 continue;
             }
 
             var counterpart = ClaimKey.NegateKey(truth.Key);
-            if (target.Own.Any(t => t.Key == counterpart))
+            if (FindTruthFrom(target, counterpart) is not null)
             {
                 target.Status = LayerStatus.Disproven;
                 return;
             }
 
-            target.Own.Add(truth with { Origin = target });
+            target.Removed.Remove(truth.Key);
+            target.Own.Add(new Truth(truth.Key, target) { Simple = truth.Simple, Claim = truth.Claim });
         }
     }
 
-    private Layer? FindPromotionTarget(Layer from)
+    private static Layer? FindPromotionTarget(Layer from)
     {
-        var layer = from;
-        while (layer is not null)
+        for (var layer = from; layer is not null; layer = layer.Parent)
         {
-            if (layer.Kind is LayerKind.Claim or LayerKind.If or LayerKind.Until or LayerKind.Function)
+            if (layer.Kind is LayerKind.Root
+                or LayerKind.Claim
+                or LayerKind.If
+                or LayerKind.Until
+                or LayerKind.Function)
             {
                 if (layer.Status == LayerStatus.Open)
                 {
                     return layer;
                 }
             }
-            layer = layer.Parent;
         }
         return null;
     }
 
     public long? GetPermanent(string name)
     {
-        var layer = current;
-        while (layer is not null)
+        for (var layer = current; layer is not null; layer = layer.Parent)
         {
             if (layer.Permanents.TryGetValue(name, out var value))
             {
                 return value;
             }
-            layer = layer.Parent;
         }
         return null;
     }
 
+    public bool HasPermanent(string name) => GetPermanent(name) is not null;
+
     public void SetPermanent(string name, long value)
     {
-        var layer = current;
-        while (layer is not null)
+        for (var layer = current; layer is not null; layer = layer.Parent)
         {
             if (layer.Permanents.ContainsKey(name))
             {
                 layer.Permanents[name] = value;
                 return;
             }
-            layer = layer.Parent;
         }
         current.Permanents[name] = value;
-    }
-
-    public bool HasPermanentLocal(string name)
-    {
-        return current.Permanents.ContainsKey(name);
     }
 }
 
@@ -236,7 +377,7 @@ public enum LayerKind
     Gate,
     Until,
     Function,
-    Carry,
+    Iteration,
 }
 
 public enum LayerStatus
@@ -261,11 +402,13 @@ public sealed class Layer
     public Layer Parent { get; }
     public LayerStatus Status { get; set; } = LayerStatus.Open;
     public List<Truth> Own { get; } = [];
+    public HashSet<string> Removed { get; } = [];
     public HashSet<string> Isolated { get; } = [];
     public List<(string, string)> Fusions { get; } = [];
+    public HashSet<string> Premises { get; } = [];
+    public Layer? OverrideLayer { get; set; }
     public bool ExpectsError { get; set; }
     public bool SawError { get; set; }
-    public string? Premise { get; set; }
     public Dictionary<string, long> Permanents { get; } = [];
 }
 

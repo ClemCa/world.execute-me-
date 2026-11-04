@@ -114,7 +114,6 @@ public static class AstBuilder
         {
             "call_header" => BuildCallHead(shape, line, diagnostics),
             "keyword_header" => BuildKeywordHead(shape, line, diagnostics),
-            "with_header" => BuildWithHead(shape, line, diagnostics),
             _ => null,
         };
     }
@@ -176,19 +175,6 @@ public static class AstBuilder
             "until" => new UntilHead(condition),
             _ => null,
         };
-    }
-
-    private static BlockHead? BuildWithHead(SyntaxNode node, SyntaxLine line, Diagnostics diagnostics)
-    {
-        var args = node.Find("args");
-        var payload = args is null ? [] : BuildArgs(args, line, diagnostics);
-        if (payload.Count == 0)
-        {
-            diagnostics.Error(line.Number, line.Column, "with carries(...) needs at least one carried value");
-            return null;
-        }
-
-        return new WithHead(payload);
     }
 
     private static Call? BuildCall(SyntaxNode node, SyntaxLine line, Diagnostics diagnostics)
@@ -259,7 +245,22 @@ public static class AstBuilder
 
     private static Claim? BuildClaim(SyntaxNode node, SyntaxLine line, Diagnostics diagnostics)
     {
-        var children = node.Children;
+        //! ClemToken wraps each repetition of `(@logic @simple_claim)*` in an
+        //! anonymous node, so the connector and its claim sit one level down.
+        //! flatten those wrappers to keep the parts in source order.
+        List<SyntaxNode> children = [];
+        foreach (var child in node.Children)
+        {
+            if (child.Name == "Anonymous")
+            {
+                children.AddRange(child.Children);
+            }
+            else
+            {
+                children.Add(child);
+            }
+        }
+
         if (children.Count == 0)
         {
             diagnostics.Error(line.Number, line.Column, "claim has no content");

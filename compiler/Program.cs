@@ -167,6 +167,11 @@ internal static class Program
         var evaluator = new Evaluator(world, diagnostics, trace);
         var verdict = evaluator.Evaluate(module);
 
+        if (verdict == Verdict.Error)
+        {
+            diagnostics.Report(Console.Error, path);
+        }
+
         if (trace)
         {
             foreach (var entry in evaluator.GetTrace())
@@ -224,10 +229,11 @@ internal static class Program
             kind = l.Kind.ToString(),
             status = l.Status.ToString(),
             parent = l.Parent?.Label ?? "null",
-            premise = l.Premise,
+            premises = l.Premises.ToArray(),
             expectsError = l.ExpectsError,
             sawError = l.SawError,
             isolated = l.Isolated.ToArray(),
+            removed = l.Removed.ToArray(),
             fusions = l.Fusions.Select(f => new { a = f.Item1, b = f.Item2 }).ToArray(),
             ownTruths = l.Own.Select(t => new
             {

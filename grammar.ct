@@ -38,11 +38,10 @@ $colon:simple: :
 @statement: [@header | @call | @declaration | @expect_stmt | @claim]
 
 # Headers: a statement that opens an indented block
-@header: [@keyword_header | @with_header | @call_header]
+@header: [@keyword_header | @call_header]
 @call_header: @call $[colon]
 @keyword_header: @header_kw @claim $[colon]
 @header_kw: [when | if | until]
-@with_header: with carries $[lparen] (@args)? $[rparen] $[colon]
 
 # Calls: `claim(...)`, `assert(...)`, `prove(...)`, `example()`, `give(you)`,
 # `isolate(x)`, `fuse(a, b)`, `retract(claim)`, `relate(a, b)`, ...

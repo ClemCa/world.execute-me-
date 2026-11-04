@@ -49,7 +49,6 @@ public static class AstDump
         WhenHead whenHead => $"when {FormatClaim(whenHead.Condition)}",
         IfHead ifHead => $"if {FormatClaim(ifHead.Condition)}",
         UntilHead untilHead => $"until {FormatClaim(untilHead.Condition)}",
-        WithHead withHead => $"with carries({string.Join(", ", withHead.Payload.Select(FormatArg))})",
         FuncHead func => $"{func.Name}({string.Join(", ", func.Params.Select(FormatArg))})",
         _ => "?",
     };

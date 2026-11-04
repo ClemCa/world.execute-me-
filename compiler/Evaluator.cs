@@ -8,6 +8,7 @@ public sealed class Evaluator
     private readonly Diagnostics diagnostics;
     private readonly bool trace;
     private readonly List<string> traceLog = [];
+    private readonly Dictionary<string, (FuncHead Head, List<Stmt> Body)> functions = new(StringComparer.Ordinal);
 
     public Evaluator(World world, Diagnostics diagnostics, bool trace = false)
     {
@@ -22,18 +23,12 @@ public sealed class Evaluator
         return BuildVerdict();
     }
 
-    private Verdict BuildVerdict()
+    private Verdict BuildVerdict() => world.Root.Status switch
     {
-        if (world.Root.Status == LayerStatus.Disproven)
-        {
-            return Verdict.False;
-        }
-        if (world.Root.Status == LayerStatus.Errored)
-        {
-            return Verdict.Error;
-        }
-        return Verdict.True;
-    }
+        LayerStatus.Disproven => Verdict.False,
+        LayerStatus.Errored => Verdict.Error,
+        _ => Verdict.True,
+    };
 
     private void Trace(string message)
     {
@@ -60,7 +55,7 @@ public sealed class Evaluator
         switch (statement)
         {
             case ClaimStmt claim:
-                ExecuteClaim(claim.Claim, layer);
+                ExecuteClaim(claim, layer);
                 break;
 
             case CallStmt call:
@@ -84,268 +79,373 @@ public sealed class Evaluator
 
     private void ExecuteBlock(BlockStmt block, Layer parentLayer)
     {
-        var head = block.Head;
-
-        switch (head)
+        switch (block.Head)
         {
-            case ClaimHead claimHead:
-                ExecuteClaimBlock(claimHead, block.Body, parentLayer);
+            case ClaimHead head:
+                ExecuteClaimBlock(head, block, parentLayer);
                 break;
 
-            case IfHead ifHead:
-                ExecuteIf(ifHead, block.Body, parentLayer);
+            case IfHead head:
+                ExecuteIf(head, block, parentLayer);
                 break;
 
-            case UntilHead untilHead:
-                ExecuteUntil(untilHead, block.Body, parentLayer, block);
+            case UntilHead head:
+                ExecuteUntil(head, block, parentLayer);
                 break;
 
-            case WithHead withHead:
-                ExecuteWith(withHead, block.Body, parentLayer);
+            case FuncHead head:
+                RegisterFunction(head, block.Body);
                 break;
 
-            case FuncHead funcHead:
-                ExecuteFunction(funcHead, block.Body, parentLayer);
-                break;
-
-            case WhenHead whenHead:
-                ExecuteWhen(whenHead, block.Body, parentLayer);
+            case WhenHead head:
+                ExecuteWhen(head, block, parentLayer);
                 break;
         }
     }
 
-    private void ExecuteClaimBlock(ClaimHead head, List<Stmt> body, Layer parentLayer)
+    //! a claim scope settles its own content when it runs to the end. the claim
+    //! is added to the layer and travels up with the rest of the proofs.
+    private void ExecuteClaimBlock(ClaimHead head, BlockStmt block, Layer parentLayer)
     {
-        var label = $"claim({head.Claim})";
+        var key = CanonicalKey(head.Claim);
+        var label = $"claim({key})";
         world.EnterClaim(label);
         var claimLayer = world.Current;
-        claimLayer.Premise = ClaimKey.Of(head.Claim);
 
         Trace($"enter claim: {label}");
-
-        var wasProven = world.IsProven(claimLayer.Premise);
-        if (wasProven)
-        {
-            Trace($"claim already proven: {claimLayer.Premise}");
-        }
-
-        ExecuteStatements(body, claimLayer);
+        ExecuteStatements(block.Body, claimLayer);
 
         if (claimLayer.Status == LayerStatus.Open)
         {
-            claimLayer.Status = LayerStatus.Proven;
-            world.AddTruth(new Truth(claimLayer.Premise, head.Claim, claimLayer));
-            Trace($"claim proven: {claimLayer.Premise}");
-            world.Promote(claimLayer);
+            AssertClaim(head.Claim, claimLayer);
+            if (claimLayer.Status == LayerStatus.Open)
+            {
+                claimLayer.Status = LayerStatus.Proven;
+                Trace($"claim proven: {key}");
+                world.Promote(claimLayer);
+            }
         }
         else
         {
-            Trace($"claim failed: {claimLayer.Premise} ({claimLayer.Status})");
+            Trace($"claim failed: {key} ({claimLayer.Status})");
         }
 
         world.ExitCurrent();
     }
 
-    private void ExecuteIf(IfHead head, List<Stmt> body, Layer parentLayer)
+    //! `if` assumes its condition and runs the body. the assumption is local and
+    //! is excluded from promotion; a contradiction disproves this hypothesis.
+    private void ExecuteIf(IfHead head, BlockStmt block, Layer parentLayer)
     {
-        var label = $"if({head.Condition})";
+        var key = CanonicalKey(head.Condition);
+        var label = $"if({key})";
         world.EnterIf(label);
         var ifLayer = world.Current;
-        ifLayer.Premise = ClaimKey.Of(head.Condition);
 
         Trace($"enter if: {label}");
+        AssumeClaim(head.Condition, ifLayer);
 
-        if (!world.IsProven(ifLayer.Premise))
+        if (ifLayer.Status == LayerStatus.Open)
         {
-            Trace($"if condition not proven, skipping body: {ifLayer.Premise}");
-            ifLayer.Status = LayerStatus.Proven;
-            world.ExitCurrent();
-            return;
+            ExecuteStatements(block.Body, ifLayer);
         }
-
-        Trace($"if condition proven, executing body");
-        ExecuteStatements(body, ifLayer);
 
         if (ifLayer.Status == LayerStatus.Open)
         {
             ifLayer.Status = LayerStatus.Proven;
         }
 
+        if (ifLayer.Status == LayerStatus.Proven)
+        {
+            world.Promote(ifLayer);
+        }
+        else
+        {
+            Trace($"if failed: {key} ({ifLayer.Status})");
+        }
+
         world.ExitCurrent();
     }
 
-    private void ExecuteWhen(WhenHead head, List<Stmt> body, Layer parentLayer)
+    //! `when` is a gate, not a hypothesis: it runs only if the condition is
+    //! already proven, and it never asserts the condition itself.
+    private void ExecuteWhen(WhenHead head, BlockStmt block, Layer parentLayer)
     {
-        var label = $"when({head.Condition})";
-        Trace($"enter when: {label}");
-
-        if (!world.IsProven(ClaimKey.Of(head.Condition)))
+        var key = CanonicalKey(head.Condition);
+        if (!EvaluateClaim(head.Condition))
         {
-            Trace($"when condition not proven, skipping body");
+            Trace($"when not proven: {key}");
             return;
         }
 
-        Trace($"when condition proven, executing body in current layer");
-        ExecuteStatements(body, parentLayer);
+        Trace($"when proven: {key}");
+        ExecuteStatements(block.Body, parentLayer);
     }
 
-    private void ExecuteUntil(UntilHead head, List<Stmt> body, Layer parentLayer, BlockStmt block)
+    //! `until` runs the body first, then tests the condition. each pass is a
+    //! fresh scope; only truths and permanents carry forward. a later pass wins
+    //! where two passes conflict; otherwise results coexist.
+    private void ExecuteUntil(UntilHead head, BlockStmt block, Layer parentLayer)
     {
-        var label = $"until({head.Condition})";
+        var key = CanonicalKey(head.Condition);
+        var label = $"until({key})";
         world.EnterUntil(label);
         var untilLayer = world.Current;
-        untilLayer.Premise = ClaimKey.Of(head.Condition);
 
         Trace($"enter until: {label}");
 
-        const int maxIterations = 1000;
-        for (var iter = 0; iter < maxIterations; iter++)
+        const int maxPasses = 1000;
+        var terminated = false;
+
+        for (var pass = 0; pass < maxPasses; pass++)
         {
-            var iterLabel = $"{label} iter {iter}";
-            world.EnterFunction(iterLabel);
-            var iterLayer = world.Current;
+            var passLabel = $"{label} pass {pass + 1}";
+            world.EnterIteration(passLabel, untilLayer);
+            var passLayer = world.Current;
 
-            Trace($"enter {iterLabel}");
-            ExecuteStatements(body, iterLayer);
+            Trace($"enter {passLabel}");
+            ExecuteStatements(block.Body, passLayer);
 
-            if (iterLayer.Status == LayerStatus.Errored)
+            var status = passLayer.Status == LayerStatus.Open ? LayerStatus.Proven : passLayer.Status;
+            if (status == LayerStatus.Proven)
             {
-                untilLayer.Status = LayerStatus.Errored;
-                world.ExitCurrent();
-                break;
+                MergePass(passLayer, untilLayer);
             }
-
-            if (iterLayer.Status == LayerStatus.Disproven)
-            {
-                Trace($"{iterLabel} disproven");
-                world.ExitCurrent();
-                break;
-            }
-
-            iterLayer.Status = LayerStatus.Proven;
-
-            foreach (var truth in iterLayer.Own)
-            {
-                if (truth.Key.StartsWith("permanent "))
-                {
-                    var name = truth.Key["permanent ".Length..];
-                    world.SetPermanent(name, ExtractNumber(truth.Key));
-                }
-            }
-
-            foreach (var truth in iterLayer.Own)
-            {
-                if (!untilLayer.Own.Any(t => t.Key == truth.Key))
-                {
-                    untilLayer.Own.Add(new Truth(truth.Key, untilLayer) { Simple = truth.Simple, Claim = truth.Claim });
-                }
-            }
-
             world.ExitCurrent();
 
-            if (world.IsProven(untilLayer.Premise))
+            if (status == LayerStatus.Errored)
             {
-                Trace($"until condition met: {untilLayer.Premise}");
-                untilLayer.Status = LayerStatus.Proven;
+                untilLayer.Status = LayerStatus.Errored;
+                Trace($"{passLabel} errored");
                 break;
             }
 
-            if (iter == maxIterations - 1)
+            if (status == LayerStatus.Disproven)
             {
-                diagnostics.Error(block.Line, block.Column, "until loop exceeded max iterations");
-                untilLayer.Status = LayerStatus.Errored;
+                untilLayer.Status = LayerStatus.Disproven;
+                Trace($"{passLabel} disproven");
+                break;
+            }
+
+            if (untilLayer.Status != LayerStatus.Open)
+            {
+                break;
+            }
+
+            if (EvaluateClaim(head.Condition))
+            {
+                untilLayer.Status = LayerStatus.Proven;
+                terminated = true;
+                Trace($"until condition met: {key}");
+                break;
             }
         }
 
-        if (untilLayer.Status == LayerStatus.Open)
+        if (!terminated && untilLayer.Status == LayerStatus.Open)
         {
-            untilLayer.Status = LayerStatus.Proven;
+            //! a non-terminating loop is a valid program, not a world error:
+            //! it simply never promotes. the cap is an implementation guard.
+            Trace("until loop did not terminate");
+            untilLayer.Status = LayerStatus.Errored;
         }
 
-        foreach (var truth in untilLayer.Own)
+        if (untilLayer.Status == LayerStatus.Proven)
         {
-            if (truth.Key.StartsWith("permanent "))
-            {
-                var name = truth.Key["permanent ".Length..];
-                world.SetPermanent(name, ExtractNumber(truth.Key));
-            }
-        }
-
-        world.Promote(untilLayer);
-        world.ExitCurrent();
-    }
-
-    private long ExtractNumber(string key)
-    {
-        var parts = key.Split('=');
-        return parts.Length > 1 && long.TryParse(parts[1].Trim(), out var n) ? n : 0;
-    }
-
-    private void ExecuteWith(WithHead head, List<Stmt> body, Layer parentLayer)
-    {
-        var label = "with carries";
-        world.EnterCarry(label);
-        var carryLayer = world.Current;
-
-        Trace($"enter with carries");
-
-        foreach (var argument in head.Payload)
-        {
-            if (argument is ClaimArg claim)
-            {
-                var key = ClaimKey.Of(claim.Value);
-                world.AddTruth(new Truth(key, claim.Value, carryLayer));
-            }
-        }
-
-        ExecuteStatements(body, carryLayer);
-
-        if (carryLayer.Status == LayerStatus.Open)
-        {
-            carryLayer.Status = LayerStatus.Proven;
-            world.Promote(carryLayer);
+            world.Promote(untilLayer);
         }
 
         world.ExitCurrent();
     }
 
-    private void ExecuteFunction(FuncHead head, List<Stmt> body, Layer parentLayer)
+    private void MergePass(Layer passLayer, Layer untilLayer)
     {
-        var label = $"function({head.Name})";
-        world.EnterFunction(label);
-        var funcLayer = world.Current;
-
-        Trace($"enter function: {label}");
-
-        foreach (var parameter in head.Params)
+        //! removals in a pass are local to the loop scope; they shadow the
+        //! parent for the rest of the loop but do not travel upward.
+        foreach (var key in passLayer.Removed)
         {
-            if (parameter is ExprArg { Value: ValueExpr { Value: PathValue path } })
+            untilLayer.Own.RemoveAll(t => t.Key == key);
+            untilLayer.Removed.Add(key);
+        }
+
+        foreach (var truth in passLayer.Own)
+        {
+            var counterpart = ClaimKey.NegateKey(truth.Key);
+            untilLayer.Removed.Remove(truth.Key);
+
+            if (untilLayer.Own.Any(t => t.Key == counterpart))
             {
-                funcLayer.Permanents[path.Path.Root] = 0;
+                untilLayer.Own.RemoveAll(t => t.Key == counterpart);
             }
+            else if (untilLayer.Own.Any(t => t.Key == truth.Key))
+            {
+                continue;
+            }
+            else if (world.FindTruthFrom(untilLayer, counterpart) is not null)
+            {
+                untilLayer.Status = LayerStatus.Disproven;
+                return;
+            }
+
+            untilLayer.Own.Add(new Truth(truth.Key, untilLayer) { Simple = truth.Simple, Claim = truth.Claim });
         }
-
-        ExecuteStatements(body, funcLayer);
-
-        if (funcLayer.Status == LayerStatus.Open)
-        {
-            funcLayer.Status = LayerStatus.Proven;
-        }
-
-        world.ExitCurrent();
     }
 
-    private void ExecuteClaim(Claim claim, Layer layer)
+    private void RegisterFunction(FuncHead head, List<Stmt> body)
     {
-        var value = EvaluateClaim(claim);
-        if (value)
+        functions[head.Name] = (head, body);
+        Trace($"define function: {head.Name}");
+    }
+
+    private void ExecuteClaim(ClaimStmt statement, Layer layer)
+    {
+        var claim = statement.Claim;
+
+        if (claim.Parts.Count == 1
+            && !claim.Negated
+            && claim.Parts[0].Simple.Predicate is ActionPredicate action)
         {
-            foreach (var part in claim.Parts)
+            ExecuteAction(
+                claim.Parts[0].Simple.Subject,
+                action,
+                statement.Line,
+                statement.Column,
+                layer);
+            return;
+        }
+
+        if (TryAssignPermanent(claim, layer))
+        {
+            return;
+        }
+
+        AssertClaim(claim, layer);
+    }
+
+    //! a claim on a declared permanent rebinds it. permanents are the only state
+    //! that survives a loop pass, so `counter is counter - 1` is how a pass
+    //! updates it. the new value is also asserted as an ordinary fact.
+    private bool TryAssignPermanent(Claim claim, Layer layer)
+    {
+        if (claim.Parts.Count != 1 || claim.Negated)
+        {
+            return false;
+        }
+
+        var simple = claim.Parts[0].Simple;
+        if (simple.Predicate is not IsPredicate { Negated: false } predicate)
+        {
+            return false;
+        }
+
+        if (!world.HasPermanent(simple.Subject.Root))
+        {
+            return false;
+        }
+
+        var value = EvaluateExpr(predicate.Value);
+        world.SetPermanent(simple.Subject.Root, value);
+        Trace($"assign permanent {simple.Subject.Root} = {value}");
+        return true;
+    }
+
+    private void AssertClaim(Claim claim, Layer layer)
+    {
+        var canonical = Canonical(claim);
+
+        if (canonical.Parts.Count == 1)
+        {
+            AddSimple(canonical.Parts[0].Simple, layer);
+            return;
+        }
+
+        if (!canonical.Negated && canonical.Parts.All(p => p.Op == LogicOp.And))
+        {
+            foreach (var part in canonical.Parts)
             {
+                AddSimple(part.Simple, layer);
+                if (layer.Status != LayerStatus.Open)
+                {
+                    return;
+                }
+            }
+            return;
+        }
+
+        var key = ClaimKey.Of(canonical);
+        world.AddTruth(new Truth(key, layer) { Claim = canonical });
+    }
+
+    private void AssumeClaim(Claim claim, Layer layer)
+    {
+        var canonical = Canonical(claim);
+
+        if (canonical.Parts.Count == 1)
+        {
+            var part = canonical.Parts[0];
+            if (ContradictsPermanent(part.Simple))
+            {
+                layer.Status = LayerStatus.Disproven;
+                Trace($"assumption contradicts permanent: {part.Simple.Subject.Root}");
+                return;
+            }
+
+            var key = ClaimKey.Of(new Claim(false, [part]));
+            layer.Premises.Add(key);
+            world.AddTruth(new Truth(key, part.Simple, layer));
+            return;
+        }
+
+        if (!canonical.Negated && canonical.Parts.All(p => p.Op == LogicOp.And))
+        {
+            foreach (var part in canonical.Parts)
+            {
+                if (ContradictsPermanent(part.Simple))
+                {
+                    layer.Status = LayerStatus.Disproven;
+                    Trace($"assumption contradicts permanent: {part.Simple.Subject.Root}");
+                    return;
+                }
+
                 var key = ClaimKey.Of(new Claim(false, [part]));
+                layer.Premises.Add(key);
                 world.AddTruth(new Truth(key, part.Simple, layer));
+                if (layer.Status != LayerStatus.Open)
+                {
+                    return;
+                }
             }
+            return;
         }
+
+        var wholeKey = ClaimKey.Of(canonical);
+        layer.Premises.Add(wholeKey);
+        world.AddTruth(new Truth(wholeKey, layer) { Claim = canonical });
+    }
+
+    private void AddSimple(SimpleClaim simple, Layer layer)
+    {
+        //! a claim about a declared permanent is judged against its current
+        //! value. asserting a different value is a contradiction, not a fact.
+        if (ContradictsPermanent(simple))
+        {
+            layer.Status = LayerStatus.Disproven;
+            Trace($"contradiction: {simple.Subject.Root} does not equal its permanent value");
+            return;
+        }
+
+        var key = ClaimKey.Of(new Claim(false, [new ClaimPart(LogicOp.And, simple)]));
+        world.AddTruth(new Truth(key, simple, layer));
+    }
+
+    private bool ContradictsPermanent(SimpleClaim simple)
+    {
+        if (simple.Predicate is not IsPredicate predicate || !world.HasPermanent(simple.Subject.Root))
+        {
+            return false;
+        }
+
+        var equal = (world.GetPermanent(simple.Subject.Root) ?? 0) == EvaluateExpr(predicate.Value);
+        return predicate.Negated ? equal : !equal;
     }
 
     private bool EvaluateClaim(Claim claim)
@@ -355,104 +455,103 @@ public sealed class Evaluator
             return true;
         }
 
-        var first = EvaluateSimple(claim.Parts[0].Simple);
-        if (claim.Negated)
+        //! a disjunction or other compound claim may be held as one truth. test
+        //! the whole claim before splitting it, so gating on exactly what was
+        //! asserted succeeds even when neither side is separately known.
+        if (world.IsProven(CanonicalKey(claim)))
         {
-            first = !first;
+            return true;
         }
 
-        for (var i = 1; i < claim.Parts.Count; i++)
+        if (claim.Parts.Count == 1)
         {
-            var part = claim.Parts[i];
-            var value = EvaluateSimple(part.Simple);
-            first = part.Op == LogicOp.And ? first && value : first || value;
+            var simple = claim.Parts[0].Simple;
+            if (simple.Predicate is IsPredicate isPredicate && world.HasPermanent(simple.Subject.Root))
+            {
+                var equal = (world.GetPermanent(simple.Subject.Root) ?? 0) == EvaluateExpr(isPredicate.Value);
+                var negated = isPredicate.Negated ^ claim.Negated;
+                return negated ? !equal : equal;
+            }
+
+            return world.IsProven(CanonicalKey(claim));
         }
 
-        return first;
+        //! absence never proves a negation: `not (a and b)` is true only when
+        //! that claim was asserted, not because one side is unknown. a positive
+        //! conjunction, however, is held when every part is held, which is how
+        //! `assert(a and b)` splits its parts.
+        if (claim.Negated || claim.Parts.Any(p => p.Op == LogicOp.Or))
+        {
+            return false;
+        }
+
+        return claim.Parts.All(p => EvaluateSimple(p.Simple));
     }
 
     private bool EvaluateSimple(SimpleClaim simple)
     {
-        return simple.Predicate switch
+        if (simple.Predicate is ActionPredicate)
         {
-            IsPredicate isPred => EvaluateIs(simple.Subject, isPred),
-            HasPredicate hasPred => EvaluateHas(simple.Subject, hasPred),
-            CanPredicate canPred => EvaluateCan(simple.Subject, canPred),
-            ActionPredicate actionPred => EvaluateAction(simple.Subject, actionPred),
-            _ => false,
-        };
-    }
-
-    private bool EvaluateIs(Path subject, IsPredicate predicate)
-    {
-        var key = $"{subject.Text} is ";
-        if (predicate.Negated)
-        {
-            key += "not ";
-        }
-        key += predicate.Value switch
-        {
-            ValueExpr { Value: PathValue p } => p.Path.Text,
-            ValueExpr { Value: NumberValue n } => n.Number.ToString(),
-            BinaryExpr b => EvaluateExprToString(b),
-            _ => predicate.Value.ToString(),
-        };
-
-        var negatedKey = ClaimKey.NegateKey(key);
-        var hasPositive = world.IsProven(key);
-        var hasNegative = world.IsProven(negatedKey);
-
-        if (predicate.Negated)
-        {
-            return hasNegative || (!hasPositive && !hasNegative);
-        }
-        return hasPositive;
-    }
-
-    private bool EvaluateHas(Path subject, HasPredicate predicate)
-    {
-        if (predicate.Value is null)
-        {
-            var bareKey = $"{subject.Text} has({predicate.Name})";
-            return world.IsProven(bareKey);
+            return false;
         }
 
-        var key = $"{subject.Text} has({predicate.Name} = ";
-        key += predicate.Value switch
+        if (simple.Predicate is IsPredicate isPredicate && world.HasPermanent(simple.Subject.Root))
         {
-            ValueExpr { Value: PathValue p } => p.Path.Text,
-            ValueExpr { Value: NumberValue n } => n.Number.ToString(),
-            BinaryExpr b => EvaluateExprToString(b),
-            _ => predicate.Value.ToString(),
-        };
-        key += ")";
+            var equal = (world.GetPermanent(simple.Subject.Root) ?? 0) == EvaluateExpr(isPredicate.Value);
+            return isPredicate.Negated ? !equal : equal;
+        }
 
+        var key = ClaimKey.Of(new Claim(false, [new ClaimPart(LogicOp.And, CanonicalSimple(simple))]));
         return world.IsProven(key);
     }
 
-    private bool EvaluateCan(Path subject, CanPredicate predicate)
+    private string CanonicalKey(Claim claim) => ClaimKey.Of(Canonical(claim));
+
+    private Claim Canonical(Claim claim)
     {
-        var key = $"{subject.Text} can {predicate.Verb.ToString().ToLower()} ";
-        key += predicate.Value switch
+        var parts = new List<ClaimPart>(claim.Parts.Count);
+        foreach (var part in claim.Parts)
         {
-            ValueExpr { Value: PathValue p } => p.Path.Text,
-            _ => predicate.Value.ToString(),
-        };
-        return world.IsProven(key);
+            parts.Add(part with { Simple = CanonicalSimple(part.Simple) });
+        }
+        return claim with { Parts = parts };
     }
 
-    private bool EvaluateAction(Path subject, ActionPredicate predicate)
+    private SimpleClaim CanonicalSimple(SimpleClaim simple)
     {
-        return false;
+        return simple with { Predicate = CanonicalPredicate(simple.Predicate) };
+    }
+
+    private Predicate CanonicalPredicate(Predicate predicate)
+    {
+        return predicate switch
+        {
+            IsPredicate isPredicate => isPredicate with { Value = Literal(isPredicate.Value) },
+            HasPredicate has => has with { Value = has.Value is null ? null : Literal(has.Value) },
+            CanPredicate can => can with { Value = Literal(can.Value) },
+            ActionPredicate action => action with { Value = Literal(action.Value) },
+            _ => predicate,
+        };
+    }
+
+    //! arithmetic folds to a number before a claim is stored. a bare name stays a
+    //! name: `you is light` and `has(shape = round)` are not permanent reads.
+    private Expr Literal(Expr expression)
+    {
+        return expression switch
+        {
+            BinaryExpr binary => new ValueExpr(new NumberValue(EvaluateExpr(binary))),
+            _ => expression,
+        };
     }
 
     private long EvaluateExpr(Expr expression)
     {
         return expression switch
         {
-            ValueExpr { Value: NumberValue n } => n.Number,
-            ValueExpr { Value: PathValue p } => world.GetPermanent(p.Path.Root) ?? 0,
-            BinaryExpr b => EvaluateBinary(b),
+            ValueExpr { Value: NumberValue number } => number.Number,
+            ValueExpr { Value: PathValue path } => world.GetPermanent(path.Path.Root) ?? 0,
+            BinaryExpr binary => EvaluateBinary(binary),
             _ => 0,
         };
     }
@@ -469,31 +568,19 @@ public sealed class Evaluator
         };
     }
 
-    private string EvaluateExprToString(Expr expression)
-    {
-        return expression switch
-        {
-            ValueExpr { Value: NumberValue n } => n.Number.ToString(),
-            ValueExpr { Value: PathValue p } => p.Path.Text,
-            BinaryExpr b => $"({EvaluateExprToString(b.Left)} {b.Op} {EvaluateExprToString(b.Right)})",
-            _ => expression.ToString(),
-        };
-    }
-
     private void ExecuteDeclare(DeclareStmt declare, Layer layer)
     {
         var value = EvaluateExpr(declare.Value);
         world.SetPermanent(declare.Name.Root, value);
+
         var key = $"permanent {declare.Name.Root} = {value}";
-        world.AddTruth(new Truth(key, new SimpleClaim(declare.Name, new HasPredicate(declare.Name.Root, new ValueExpr(new NumberValue(value)))), layer));
+        world.AddTruth(new Truth(key, layer));
         Trace($"declare permanent {declare.Name.Root} = {value}");
     }
 
     private void ExecuteCall(Call call, Layer layer)
     {
-        var name = call.Name.Text;
-
-        switch (name)
+        switch (call.Name.Text)
         {
             case "assert":
                 ExecuteAssert(call, layer);
@@ -526,7 +613,7 @@ public sealed class Evaluator
             case "give":
             case "grant":
             case "share":
-                ExecuteAction(call, layer);
+                Trace($"verb call {call.Name.Text} needs a carrier; use a claim form");
                 break;
 
             default:
@@ -537,216 +624,329 @@ public sealed class Evaluator
 
     private void ExecuteAssert(Call call, Layer layer)
     {
-        if (call.Args.Count == 0)
+        if (call.Args.Count == 0 || ClaimOf(call.Args[0]) is not { } claim)
         {
             return;
         }
-        if (call.Args[0] is ClaimArg claim)
-        {
-            var key = ClaimKey.Of(claim.Value);
-            world.AddTruth(new Truth(key, claim.Value, layer));
-            Trace($"assert: {key}");
-        }
+
+        AssertClaim(claim, layer);
+        Trace($"assert: {CanonicalKey(claim)}");
     }
 
     private void ExecuteRetract(Call call, Layer layer)
     {
-        if (call.Args.Count == 0 || call.Args[0] is not ClaimArg claim)
+        if (call.Args.Count == 0 || ClaimOf(call.Args[0]) is not { } claim)
         {
             return;
         }
-        var key = ClaimKey.Of(claim.Value);
-        var found = world.Current;
-        while (found is not null)
-        {
-            var truth = found.Own.FirstOrDefault(t => t.Key == key);
-            if (truth is not null)
-            {
-                found.Own.Remove(truth);
-                Trace($"retract: {key} from {found.Label}");
-                return;
-            }
-            found = found.Parent;
-        }
+
+        var key = CanonicalKey(claim);
+        Trace(world.RemoveTruth(key)
+            ? $"retract: {key}"
+            : $"retract: {key} not held");
     }
 
     private void ExecuteRelate(Call call, Layer layer)
     {
-        Trace("relate (support edge, no-op)");
+        if (call.Args.Count != 2
+            || ClaimOf(call.Args[0]) is not { } left
+            || ClaimOf(call.Args[1]) is not { } right)
+        {
+            return;
+        }
+
+        Trace($"relate: {CanonicalKey(left)} supports {CanonicalKey(right)}");
     }
 
+    //! an explicit contradiction only bites when both claims are held in this
+    //! scope. the scope that would hold both is the one that is disproven.
     private void ExecuteContradict(Call call, Layer layer)
     {
-        Trace("contradict (conflict check, handled by truth addition)");
+        if (call.Args.Count != 2
+            || ClaimOf(call.Args[0]) is not { } left
+            || ClaimOf(call.Args[1]) is not { } right)
+        {
+            return;
+        }
+
+        var leftKey = CanonicalKey(left);
+        var rightKey = CanonicalKey(right);
+
+        if (world.FindTruth(leftKey) is null || world.FindTruth(rightKey) is null)
+        {
+            Trace($"contradict: {leftKey} vs {rightKey} (not both held)");
+            return;
+        }
+
+        layer.Status = LayerStatus.Disproven;
+        Trace($"contradict: {leftKey} vs {rightKey} (layer disproven)");
     }
 
     private void ExecuteIsolate(Call call, Layer layer)
     {
-        if (call.Args.Count == 0 || call.Args[0] is not ExprArg { Value: ValueExpr { Value: PathValue path } })
+        if (call.Args.Count == 0
+            || ExprOf(call.Args[0]) is not ValueExpr { Value: PathValue path })
         {
             return;
         }
+
         world.MarkIsolated(path.Path.Root);
         Trace($"isolate: {path.Path.Root}");
     }
 
     private void ExecuteFuse(Call call, Layer layer)
     {
-        if (call.Args.Count != 2)
+        if (call.Args.Count != 2
+            || ExprOf(call.Args[0]) is not ValueExpr { Value: PathValue a }
+            || ExprOf(call.Args[1]) is not ValueExpr { Value: PathValue b })
         {
             return;
         }
-        var a = call.Args[0] as ExprArg;
-        var b = call.Args[1] as ExprArg;
-        var aPath = a?.Value as ValueExpr;
-        var bPath = b?.Value as ValueExpr;
-        if (aPath?.Value is not PathValue ap || bPath?.Value is not PathValue bp)
-        {
-            return;
-        }
-        world.Fuse(ap.Path.Root, bp.Path.Root);
-        Trace($"fuse: {ap.Path.Root} <-> {bp.Path.Root}");
+
+        world.Fuse(a.Path.Root, b.Path.Root);
+        Trace($"fuse: {a.Path.Root} <-> {b.Path.Root}");
     }
 
     private void ExecuteProve(Call call, Layer layer)
     {
         if (call.Args.Count == 0)
         {
-            Trace("prove() - no claim to prove");
+            Trace("prove()");
             return;
         }
-        if (call.Args[0] is ClaimArg claim)
+
+        if (ClaimOf(call.Args[0]) is { } claim)
         {
-            var key = ClaimKey.Of(claim.Value);
-            if (world.IsProven(key))
-            {
-                Trace($"prove: {key} already proven");
-            }
-            else
-            {
-                Trace($"prove: {key} not proven");
-            }
+            var key = CanonicalKey(claim);
+            Trace(world.IsProven(key)
+                ? $"prove: {key} already held"
+                : $"prove: {key} not held");
         }
     }
 
-    private void ExecuteAction(Call call, Layer layer)
+    //! `i give you` names the target and the verb; the payload comes from the
+    //! capability `i can give ...` and the property it names. the carrier is the
+    //! claim's subject, never an incidental other holder of the same verb.
+    private void ExecuteAction(Path subject, ActionPredicate action, int line, int column, Layer layer)
     {
-        var verb = call.Name.Text;
-        if (call.Args.Count == 0 || call.Args[0] is not ExprArg { Value: ValueExpr { Value: PathValue target } })
+        var target = action.Value switch
         {
+            ValueExpr { Value: PathValue path } => path.Path.Text,
+            _ => null,
+        };
+
+        if (target is null)
+        {
+            Fail(layer, line, column, $"{subject} {VerbText(action.Verb)} needs a target");
             return;
         }
 
-        var targetEntity = target.Path.Root;
-        if (world.IsIsolated(targetEntity))
+        if (world.IsIsolated(subject.Text) || world.IsIsolated(target))
         {
-            Trace($"action {verb} blocked: target {targetEntity} is isolated");
+            Fail(layer, line, column, $"action {VerbText(action.Verb)} blocked: isolation");
             return;
         }
 
-        var sourceEntity = FindSourceForAction(verb, layer);
-        if (sourceEntity is null)
+        var capability = FindCapability(subject.Text, action.Verb);
+        if (capability is null)
         {
-            Trace($"action {verb} failed: no source with can {verb}");
+            Fail(layer, line, column, $"{subject} cannot {VerbText(action.Verb)} anything here");
             return;
         }
 
-        if (world.IsIsolated(sourceEntity))
+        var payload = FindPayload(subject.Text, capability.Value.Name);
+        if (payload is null || payload.Simple is null)
         {
-            Trace($"action {verb} blocked: source {sourceEntity} is isolated");
+            Fail(layer, line, column, $"{subject} does not have {capability.Value.Name}");
             return;
         }
 
-        var payload = ExtractPayload(call);
-        if (payload is null)
+        switch (action.Verb)
         {
-            return;
-        }
-
-        if (!HasPayload(sourceEntity, payload))
-        {
-            Trace($"action {verb} failed: {sourceEntity} does not have {payload}");
-            return;
-        }
-
-        switch (verb)
-        {
-            case "give":
-                RemovePayload(sourceEntity, payload);
-                AddPayload(targetEntity, payload, layer);
-                Trace($"give: {sourceEntity} -> {targetEntity}: {payload}");
+            case Verb.Give:
+                world.RemoveTruth(payload.Key);
+                AddPayload(target, payload.Simple, layer);
+                Trace($"give: {subject} -> {target}: {payload.Key}");
                 break;
 
-            case "grant":
-                AddPayload(targetEntity, payload, layer);
-                Trace($"grant: {sourceEntity} -> {targetEntity}: {payload}");
+            case Verb.Grant:
+                AddPayload(target, payload.Simple, layer);
+                Trace($"grant: {subject} -> {target}: {payload.Key}");
                 break;
 
-            case "share":
-                AddPayload(targetEntity, payload, layer);
-                Trace($"share: {sourceEntity} <-> {targetEntity}: {payload}");
+            case Verb.Share:
+                AddPayload(target, payload.Simple, layer);
+                Trace($"share: {subject} <-> {target}: {payload.Key}");
                 break;
         }
     }
 
-    private string? FindSourceForAction(string verb, Layer layer)
+    private (string Name, Truth Truth)? FindCapability(string subject, Verb verb)
     {
-        var l = layer;
-        while (l is not null)
+        for (var layer = world.Current; layer is not null; layer = layer.Parent)
         {
-            foreach (var truth in l.Own)
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
             {
-                if (truth.Simple is { Predicate: CanPredicate { Verb: var v } } && v.ToString().ToLower() == verb)
+                continue;
+            }
+
+            for (var i = layer.Own.Count - 1; i >= 0; i--)
+            {
+                var truth = layer.Own[i];
+                if (truth.Simple is not { Predicate: CanPredicate can } simple)
                 {
-                    return truth.Simple.Subject.Root;
+                    continue;
+                }
+                if (simple.Subject.Text != subject && !world.AreFused(subject, simple.Subject.Text))
+                {
+                    continue;
+                }
+                if (can.Verb != verb)
+                {
+                    continue;
+                }
+                if (!world.Holds(simple))
+                {
+                    continue;
+                }
+
+                var name = can.Value switch
+                {
+                    ValueExpr { Value: PathValue path } => path.Path.Text,
+                    _ => null,
+                };
+                if (name is not null)
+                {
+                    return (name, truth);
                 }
             }
-            l = l.Parent;
         }
         return null;
     }
 
-    private string? ExtractPayload(Call call)
+    private Truth? FindPayload(string subject, string name)
     {
-        if (call.Args[0] is not ExprArg { Value: ValueExpr { Value: PathValue path } })
+        for (var layer = world.Current; layer is not null; layer = layer.Parent)
         {
-            return null;
-        }
-        return path.Path.Text;
-    }
-
-    private bool HasPayload(string entity, string payload)
-    {
-        var key = $"{entity} has({payload})";
-        return world.IsProven(key);
-    }
-
-    private void AddPayload(string entity, string payload, Layer layer)
-    {
-        var key = $"{entity} has({payload})";
-        world.AddTruth(new Truth(key, new SimpleClaim(new Path(entity), new HasPredicate(payload, null)), layer));
-    }
-
-    private void RemovePayload(string entity, string payload)
-    {
-        var key = $"{entity} has({payload})";
-        var l = world.Current;
-        while (l is not null)
-        {
-            var truth = l.Own.FirstOrDefault(t => t.Key == key);
-            if (truth is not null)
+            if (layer.Status is LayerStatus.Disproven or LayerStatus.Errored)
             {
-                l.Own.Remove(truth);
-                return;
+                continue;
             }
-            l = l.Parent;
+
+            for (var i = layer.Own.Count - 1; i >= 0; i--)
+            {
+                var truth = layer.Own[i];
+                if (truth.Simple is not { Predicate: HasPredicate has } simple)
+                {
+                    continue;
+                }
+                if (simple.Subject.Text != subject && !world.AreFused(subject, simple.Subject.Text))
+                {
+                    continue;
+                }
+                if (has.Name == name)
+                {
+                    if (world.Holds(simple))
+                    {
+                        return truth;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private void AddPayload(string target, SimpleClaim payload, Layer layer)
+    {
+        var moved = payload with { Subject = new Path(target) };
+        AddSimple(moved, layer);
+    }
+
+    private void Fail(Layer layer, int line, int column, string message)
+    {
+        layer.SawError = true;
+        Trace($"error: {message}");
+
+        if (layer.ExpectsError)
+        {
+            layer.Status = LayerStatus.Proven;
+            Trace("error expected; absorbed");
+            return;
+        }
+
+        layer.Status = LayerStatus.Errored;
+        if (ReferenceEquals(layer, world.Root))
+        {
+            diagnostics.Error(line, column, message);
         }
     }
 
     private void ExecuteUserFunction(Call call, Layer layer)
     {
-        Trace($"call user function: {call.Name.Text}");
+        if (!functions.TryGetValue(call.Name.Text, out var function))
+        {
+            Trace($"unknown function: {call.Name.Text}");
+            return;
+        }
+
+        world.EnterFunction($"function({call.Name.Text})");
+        var functionLayer = world.Current;
+
+        Trace($"enter function: {call.Name.Text}");
+        BindParameters(function.Head, call, functionLayer);
+        ExecuteStatements(function.Body, functionLayer);
+
+        if (functionLayer.Status == LayerStatus.Open)
+        {
+            functionLayer.Status = LayerStatus.Proven;
+        }
+
+        if (functionLayer.Status == LayerStatus.Proven)
+        {
+            world.Promote(functionLayer);
+        }
+
+        world.ExitCurrent();
     }
+
+    private void BindParameters(FuncHead head, Call call, Layer layer)
+    {
+        var count = Math.Min(head.Params.Count, call.Args.Count);
+        for (var i = 0; i < count; i++)
+        {
+            if (head.Params[i] is not ExprArg { Value: ValueExpr { Value: PathValue name } })
+            {
+                continue;
+            }
+
+            if (ExprOf(call.Args[i]) is { } value)
+            {
+                layer.Permanents[name.Path.Root] = EvaluateExpr(value);
+            }
+        }
+    }
+
+    private static string VerbText(Verb verb) => verb switch
+    {
+        Verb.Give => "give",
+        Verb.Grant => "grant",
+        Verb.Share => "share",
+        _ => "?",
+    };
+
+    private static Claim? ClaimOf(Arg argument) => argument switch
+    {
+        ClaimArg claim => claim.Value,
+        NamedArg named => ClaimOf(named.Value),
+        _ => null,
+    };
+
+    private static Expr? ExprOf(Arg argument) => argument switch
+    {
+        ExprArg expression => expression.Value,
+        NamedArg named => ExprOf(named.Value),
+        _ => null,
+    };
 
     public IReadOnlyList<string> GetTrace() => traceLog;
 }

@@ -69,10 +69,6 @@ public static class Checker
                             claims.Add(ClaimKey.Of(head.Condition));
                             break;
 
-                        case WithHead head:
-                            CollectArgClaims(head.Payload, claims);
-                            break;
-
                         case FuncHead head:
                             CollectArgClaims(head.Params, claims);
                             break;
@@ -179,17 +175,6 @@ public static class Checker
 
                 case UntilHead until:
                     CheckClaim(until.Condition);
-                    break;
-
-                case WithHead with:
-                    if (with.Payload.Count == 0)
-                    {
-                        diagnostics.Error(block.Line, block.Column, "with carries(...) needs at least one payload");
-                    }
-                    foreach (var argument in with.Payload)
-                    {
-                        CheckArg(argument);
-                    }
                     break;
 
                 case FuncHead function:

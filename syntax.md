@@ -118,9 +118,8 @@ if you is closed:
 if i is silent:
     isolate(you)
     assert(you has light)     // still describable
-    // with carries(i.glow):
-    //     give(you)                  // rejected: you would be a verb target
-    // you grant me                    // rejected: you would be a verb subject
+    // i give you                     // rejected: you would be a verb target
+    // you grant me                   // rejected: you would be a verb subject
 
 // Fusion is a soft link, not a merge. i and you keep their identities and
 // their properties become mutual, so heaviness crosses without a carry.
@@ -168,9 +167,8 @@ example();
 | World, `me`, private `i`, shell `you` | opening assertions |
 | Scope closure and promotion | the claim and its four subpoints |
 | Promotion to nearest hypothesis | comment before the closing assertion |
-| Carry, entitlement, provenance | every `with carries(...)` |
 | Move / copy / share | `give` / `grant` / `share` |
-| Effects as instant proofs | every delivered carry |
+| Effects as instant proofs | every `give` / `grant` / `share` |
 | Loops, coexistence | subpoint 4 |
 | Conflict and discarded subtree | `if you is room` |
 | Self-contradicting scope | `if you is closed` |
@@ -199,13 +197,13 @@ example();
   `<verb> <object>`, `and` / `or` (flat, left to right), and a leading `not`.
   `+` / `-` bind inside a value.
 - Verbs: `give`, `grant`, `share`. Declarations: `permanent`. Directives:
-  `expect error`, `with carries(...)`.
+  `expect error`.
 
 ## Still open
 
 - How a compound claim relates to its subpoints: an entailment rule, a
   definition of `light`, or just the closing assertion.
-- How a pending action is named and delivered (`p = carries(...).give(...)`).
+- How a pending action is named and delivered.
 - How proof and effect labels are written (`#glow` is illustrative only).
 - How a citation declares its dependency mode on the surface.
 - Module boundaries, imports, and the standard vocabulary of verbs.

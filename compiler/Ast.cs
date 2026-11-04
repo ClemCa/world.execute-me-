@@ -32,9 +32,6 @@ public sealed record WhenHead(Claim Condition) : BlockHead;
 public sealed record IfHead(Claim Condition) : BlockHead;
 public sealed record UntilHead(Claim Condition) : BlockHead;
 
-//! `with carries(...):`
-public sealed record WithHead(List<Arg> Payload) : BlockHead;
-
 //! any other `name(...):`, treated as a function body. `hypothesis(example):`
 //! declares the function named by its first argument.
 public sealed record FuncHead(string Name, List<Arg> Params) : BlockHead;
