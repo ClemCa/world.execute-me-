@@ -21,6 +21,11 @@
     "comments": {
       "patterns": [
         {
+          "name": "comment.block.world",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
           "name": "comment.line.double-slash.world",
           "match": "//.*$"
         }

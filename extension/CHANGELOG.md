@@ -1,5 +1,9 @@
 # Change Log
 
+## [0.1.1] - 2026-11-05
+
+- Added `/* ... */` block comments to the grammar and language configuration.
+
 ## [0.1.0] - 2026-11-05
 
 - First release.

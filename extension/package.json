@@ -1,9 +1,9 @@
 {
   "name": "world-execute-me",
   "displayName": "world.execute(me); highlighting",
-  "description": "Language support for the world.execute(me)-inspired language;",
+  "description": "Language support for the world.execute(me);-inspired language.",
   "publisher": "ClemCa",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "repository": {
     "type": "git",

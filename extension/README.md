@@ -11,7 +11,7 @@ express — the outline, folding, and commands that call `wec`.
 
 | Feature | Details |
 | --- | --- |
-| Highlighting | Comments, block keywords, predicates, verbs, built-in calls, numbers, and punctuation. |
+| Highlighting | Line and block comments, block keywords, predicates, verbs, built-in calls, numbers, and punctuation. |
 | Snippets | `claim`, `if`, `when`, `until`, `permanent`, `assert`, the three verbs, `fuse`, `isolate`, `retract`, `relate`, `contradict`, and `hypothesis`. |
 | Outline | Claims, hypotheses, gates, loops, call blocks, and permanents, nested by indentation. |
 | Folding | Every indented block. |
