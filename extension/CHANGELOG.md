@@ -1,0 +1,11 @@
+# Change Log
+
+## [0.1.0] - 2026-11-05
+
+- First release.
+- TextMate highlighting for comments, block keywords, predicates, verbs, built-in
+  calls, numbers, and punctuation.
+- Snippets for claims, blocks, declarations, verbs, edges, and functions.
+- Outline and folding driven by the language's indentation-scoped blocks.
+- `Check File` and `Run File` commands around `wec`, with diagnostics parsed
+  from the compiler's `path:line:column:` output.

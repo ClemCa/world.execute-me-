@@ -1,0 +1,128 @@
+{
+  "Claim block": {
+    "prefix": "claim",
+    "body": [
+      "claim(${1:subject} is ${2:value}):",
+      "    $0"
+    ],
+    "description": "A claim block; closing the scope settles the claim."
+  },
+  "Hypothesis": {
+    "prefix": "if",
+    "body": [
+      "if ${1:subject} is ${2:value}:",
+      "    $0"
+    ],
+    "description": "Assume the condition and run the body as a hypothesis."
+  },
+  "Gate": {
+    "prefix": "when",
+    "body": [
+      "when ${1:subject} is ${2:value}:",
+      "    $0"
+    ],
+    "description": "Run the body only if the condition is already proven."
+  },
+  "Loop": {
+    "prefix": "until",
+    "body": [
+      "until ${1:subject} is ${2:value}:",
+      "    $0"
+    ],
+    "description": "Run the body first, then test the condition."
+  },
+  "Permanent": {
+    "prefix": "permanent",
+    "body": [
+      "permanent ${1:name} is ${2:value};"
+    ],
+    "description": "State that survives loop passes."
+  },
+  "Expected error": {
+    "prefix": "expect",
+    "body": [
+      "expect error"
+    ],
+    "description": "Absorb an error inside this hypothesis."
+  },
+  "Assert": {
+    "prefix": "assert",
+    "body": [
+      "assert(${1:claim})"
+    ],
+    "description": "Assert a claim."
+  },
+  "Forced proof": {
+    "prefix": "prove",
+    "body": [
+      "prove(that = ${1:claim})"
+    ],
+    "description": "Force a re-proof of a claim."
+  },
+  "Give": {
+    "prefix": "give",
+    "body": [
+      "${1:subject} give ${2:target};"
+    ],
+    "description": "Move a payload to a target."
+  },
+  "Grant": {
+    "prefix": "grant",
+    "body": [
+      "${1:subject} grant ${2:target};"
+    ],
+    "description": "Copy a payload to a target."
+  },
+  "Share": {
+    "prefix": "share",
+    "body": [
+      "${1:subject} share ${2:target};"
+    ],
+    "description": "Share a property with a target."
+  },
+  "Fuse": {
+    "prefix": "fuse",
+    "body": [
+      "fuse(${1:a}, ${2:b})"
+    ],
+    "description": "Link two subjects so their properties are mutual."
+  },
+  "Isolate": {
+    "prefix": "isolate",
+    "body": [
+      "isolate(${1:subject})"
+    ],
+    "description": "Remove a subject from verb participation."
+  },
+  "Retract": {
+    "prefix": "retract",
+    "body": [
+      "retract(${1:claim})"
+    ],
+    "description": "Withdraw a claim from the current layer."
+  },
+  "Relate": {
+    "prefix": "relate",
+    "body": [
+      "relate(${1:claim}, ${2:claim});"
+    ],
+    "description": "Record that one claim supports another."
+  },
+  "Contradict": {
+    "prefix": "contradict",
+    "body": [
+      "contradict(${1:claim}, ${2:claim});"
+    ],
+    "description": "Record that two claims cannot both hold."
+  },
+  "Hypothesis function": {
+    "prefix": "hypothesis",
+    "body": [
+      "hypothesis(${1:name}):",
+      "    prove();",
+      "",
+      "${1:name}();"
+    ],
+    "description": "Declare and call a reusable hypothesis."
+  }
+}

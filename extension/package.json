@@ -1,0 +1,137 @@
+{
+  "name": "world-execute-me",
+  "displayName": "world.execute(me); highlighting",
+  "description": "Language support for the world.execute(me)-inspired language;",
+  "publisher": "ClemCa",
+  "version": "0.1.0",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ClemCa/world.execute-me-.git",
+    "directory": "extension"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "world",
+        "aliases": [
+          "world.execute(me)",
+          "world"
+        ],
+        "extensions": [
+          ".world"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "world",
+        "scopeName": "source.world",
+        "path": "./syntaxes/world.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "world",
+        "path": "./snippets/world.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "world.check",
+        "title": "world.execute(me): Check File",
+        "enablement": "editorLangId == world"
+      },
+      {
+        "command": "world.run",
+        "title": "world.execute(me): Run File",
+        "enablement": "editorLangId == world"
+      },
+      {
+        "command": "world.showOutput",
+        "title": "world.execute(me): Show Output"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "world.run",
+          "when": "editorLangId == world",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "world.check",
+          "when": "editorLangId == world"
+        },
+        {
+          "command": "world.run",
+          "when": "editorLangId == world"
+        },
+        {
+          "command": "world.showOutput"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "world.execute(me)",
+      "properties": {
+        "world.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to wec.exe. Empty searches the workspace for compiler/bin/{Release,Debug}/net10.0/wec.exe."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[world]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.language.brackets": [
+          [
+            "(",
+            ")"
+          ]
+        ],
+        "editor.language.colorizedBracketPairs": [
+          [
+            "(",
+            ")"
+          ]
+        ]
+      },
+      "editor.tokenColorCustomizations": {
+        "textMateRules": [
+          {
+            "scope": "keyword.operator.predicate.world",
+            "settings": {
+              "foreground": "#4EC9B0"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "compile": "npm run check-types && node esbuild.js",
+    "check-types": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "watch": "node esbuild.js --watch",
+    "package": "npm run check-types && node esbuild.js --production"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.25.9",
+    "typescript": "^5.6.0"
+  }
+}

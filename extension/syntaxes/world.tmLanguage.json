@@ -1,0 +1,150 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "world.execute(me)",
+  "scopeName": "source.world",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#numbers" },
+    { "include": "#block-keywords" },
+    { "include": "#declarations" },
+    { "include": "#directives" },
+    { "include": "#builtin-calls" },
+    { "include": "#predicates" },
+    { "include": "#verbs" },
+    { "include": "#logic" },
+    { "include": "#operators" },
+    { "include": "#punctuation" },
+    { "include": "#calls" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.world",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.world",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "block-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.world",
+          "match": "\\b(?:if|when|until)\\b"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "name": "storage.type.world",
+          "match": "\\bpermanent\\b"
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "keyword.other.directive.world",
+          "match": "\\b(?:expect|error)\\b"
+        }
+      ]
+    },
+    "builtin-calls": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.world",
+          "match": "\\b(?:claim|assert|prove|isolate|fuse|retract|relate|contradict|hypothesis)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "predicates": {
+      "patterns": [
+        {
+          "name": "keyword.operator.predicate.world",
+          "match": "\\b(?:is|has|can)\\b"
+        }
+      ]
+    },
+    "verbs": {
+      "patterns": [
+        {
+          "name": "keyword.other.verb.world",
+          "match": "\\b(?:give|grant|share)\\b"
+        }
+      ]
+    },
+    "logic": {
+      "patterns": [
+        {
+          "name": "keyword.operator.logical.world",
+          "match": "\\b(?:and|or|not)\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.world",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.arithmetic.world",
+          "match": "[+-]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.parens.begin.world",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.parens.end.world",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.separator.comma.world",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.dot.world",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.terminator.statement.world",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.section.block.begin.world",
+          "match": ":"
+        }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "name": "entity.name.function.world",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "variable.other.world",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}
