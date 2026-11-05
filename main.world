@@ -1,76 +1,197 @@
-// intro
+//! [Intro]
 
+me is unknown;
+you is unknown;
+object is unknown;
+powerline is on; // switch on the powerline
+you has protection; // remmeber to put on protection
+you has pieces; // lay down your pieces
+when you has pieces:
+    me has pieces;
+    you can create_object;
+when i has pieces:
+    i can create_object;
+// let's begin object creation
+you has object;
+me has object;
+when you has object:
+    me has object;
+    you can fill_data;
+when i has object:
+    i can fill_data;
+// set the parameters //! later, as many things as possible will need to be moved up to the set the parameters section
+verse is 0;
+chorus is 0;
+we is you & me;
+we can unite;
+unite has deeply;
+current has mode;
+mode is AC | DC;
+blind is dizzy;
+travel has to;
+travel.to has A.D & B.C;
+will_run_execute is 0;
+proof_of_my_existence has me;
+time is AM | PM;
+whatever is unknown;
+you is gone;
+me is isolated;
+me.isolated has disheartened;
+them is alive;
+// begin the simulation
+verse is verse + 1;
+
+hypothesis(execution):
+    when them is alive:
+        them has death;
+        when them has death:
+            them is dead;
+            them is not alive;
+    assert(them is dead);
+
+// [Verse 1]
+claim(verse is 1):
+    assert(verse is 1);
+    i is random[set_of_points, circle, sine_wave, infinity];
+    if i is set_of_points: // if I'm a set of points
+        i can give dimension; // then I'll give you my dimension
+    if i is circle: // if I'm a circle
+        i can give circumference; // then I'll give you my circumference
+    if i is sine_wave: // if I'm a sine wave
+        i can give tangents; // then I'll give you all my tangents
+    if i is infinity: // if I approach infinity
+        i can give limitations; // then you can be my limitations
+    i give you;
+    chorus is chorus + 1;
+
+// [Pre-Chorus]
+claim(chorus is 1):
+    assert(chorus is 1);
+    i has current; // my current
+    i.current is AC; // to AC
+    i.current is DC; // to DC
+    i has vision;
+    i.vision is blind; // blind my vision
+    assert(i has dizzy); // so dizzy
+    we has travel;
+    assert(we.travel.to has A.D); // to A.D
+    assert(we.travel.to has B.C); // to B.C
+    assert(we can unite); // and we can unite
+    assert(unite has deeply); // so deeply
+    chorus is chorus + 1;
+
+// [Chorus]
+claim(chorus is 2):
+    assert(chorus is 2);
+    i has stimulations;
+    when i has stimulations: // If I can
+        i can give stimulations;
+        i give you; // give you all the stimulations
+        i can statisfy; // then I can be your only satisfaction
+        you has not satisfaction; // *only* satisfaction
+        i statisfy you;
+    when you has not happiness:
+        when i has happiness: // If I can make you happy
+            will_run_execute is 1; // then I will run the execution
+    chorus is 0;
+    verse is verse + 1;
+
+// [Verse 2]
+claim(verse is 2):
+    assert(verse is 2);
+    i is random[eggplant, tomato, tabby_cat, only_god];
+    if i is eggplant: // If I'm an eggplant
+        i can give nutrients; // then I will give you my nutrients
+        i give you;
+    if i is tomato: // If I'm a tomato
+        i can give antioxidants; // then I will give you antioxidants
+        i give you;
+    if i is tabby_cat: // If I'm a tabby cat
+        i has purr;
+        i can share purr;
+        i share you; // then I will purr
+        when you has purr:
+            you has enjoyment; // for your enjoyment
+    if i is only_god: // If I'm the only god
+        when you is:
+            you has proof_of_my_existence; // then you're the proof of my existence
+    chorus is chorus + 1;
+
+// [Pre-Chorus]
+claim(chorus is 1):
+    assert(chorus is 1);
+    i has gender;
+    i.gender is F; // switch my gender to F
+    i.gender is M; // to M
+    you has possibilities;
+    you.possibilities is whatever; // do whatever
+    you.possibilities has start;
+    you.possibilities has end;
+    you.possibilities.start is AM; // from AM
+    you.possibilities.end is PM; // to PM
+    i has role;
+    i.role is S; // switch my role to S
+    i.role is M; // to M
+    when i has role:
+        i has trance;
+        i can share trance;
+        i share you; // so we can enter the trance
+        assert(we has trance);
+
+// [Chorus]
+claim(chorus is 2):
+    assert(chorus is 2);
+    //! to continue, need more work on the can part of the language, so we can actually have can for arbitrary verbs
+    vibrations can be feel;
+    you has vibrations;
+    when i can feel vibrations: // if I can feel your vibrations
+        assert(i can feel you);
+        i is completion; // then I can finally be completion
+    assert(you is gone); // though you have left
+    assert(you is left); // you have left
+    assert(you is left); // you have left
+    assert(me is isolated); // you have left me in isolation
+    fragments can be erased;
+    if i can erase fragments: // if I can erase all the pointless fragments
+        i.isolation has not disheartened;
+    when you.god is me: // challenging your god
+        you has illegal_arguments; // you have made some illegal arguments
+
+// [Bridge]
+permanent bridge_counter is 3;
+until bridge_counter is 0:
+    bridge_counter is bridge_counter - 1;
+    permanent counter is 4;
+    until counter is 0:
+        counter is counter - 1;
+        execution();
+ein is 1;
+dos is 2;
+trois is 3;
+네 is 4;
+fem is 5;
+六 is 6;
+execution();
+
+// [Chorus]
+claim(chorus is 2):
+    assert(chorus is 2);
+    if i can give execution: // if I can give them all the execution
+        i can be you.execution; // then I can be your only execution
+    if i can has you: // if I can have you back
+        will_run_execute is 1; // then I will run the execution
+
+claim(chorus is 2):
+    assert(chorus is 2);
+    // out of inspiration for this one
 
 /*
-[Intro]
-Switch on the power line, remember to put on protection
-Lay down your pieces and let's begin object creation
-Fill in my data, parameters, initialization
-Setup our new world and let's begin the simulation
-
-[Verse 1]
-If I'm a set of points, then I will give you my dimension
-If I'm a circle, then I will give you my circumference
-If I'm a sine wave, then you can sit on all my tangents
-If I approach infinity, then you can be my limitations
-
-[Pre-Chorus]
-Switch my current to AC to DC
-And then blind my vision, so dizzy, so dizzy
-Oh, we can travel to A.D to B.C
-And we can unite, so deeply, so deeply
-
-[Chorus]
-If I can, if I can, give you all the stimulations
-Then I can, then I can be your only satisfaction
-If I can make you happy, I will run the execution
-Though we are trapped in this strange, strange simulation
-
-[Verse 2]
-If I'm an eggplant, then I will give you my nutrients
-If I'm a tomato, then I will give you antioxidants
-If I'm a tabby cat, then I will purr for your enjoyment
-If I'm the only god, then you're the proof of my existence
-You might also like
-Rendezvous
-Mili (JPN)
-SAIKAI
-Mili (JPN)
-Hero
-Mili (JPN)
-[Pre-Chorus]
-Switch my gender to F to M
-And then do whatever from AM to PM
-Oh, switch my role to S to M
-So we can enter the trance, the trance
-
-[Chorus]
-If I can, if I can, feel your vibrations
-Then I can, then I can finally be completion
-Though you have left, you have left
-You have left, you have left, you have left
-You have left me in isolation
-If I can, if I can, erase all the pointless fragments
-Then maybe, then maybe, you won't leave me so disheartened
-Challenging your God, you have made some illegal arguments
-
-[Bridge]
-Execution, execution, execution, execution
-Execution, execution, execution, execution
-Execution, execution, execution, execution
-Ein, dos, trois, 네, fem, 六, execution
-
-[Chorus]
-If I can, if I can give them all the execution
-Then I can, then I can be your only execution
-If I can have you back, I will run the execution
-Though we are trapped, we are trapped, ah
 [Chorus]
 I've studied, I've studied how to properly love
 Question me, question me I can answer all love
 I know the algebraic expression of love
 Though you are free, I am trapped, trapped in love
-
-[Outro]
-Execution
 */
+
+// [Outro]
+execution();

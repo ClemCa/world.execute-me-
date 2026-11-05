@@ -27,13 +27,7 @@ If I'm an eggplant, then I will give you my nutrients
 If I'm a tomato, then I will give you antioxidants
 If I'm a tabby cat, then I will purr for your enjoyment
 If I'm the only god, then you're the proof of my existence
-You might also like
-Rendezvous
-Mili (JPN)
-SAIKAI
-Mili (JPN)
-Hero
-Mili (JPN)
+
 [Pre-Chorus]
 Switch my gender to F to M
 And then do whatever from AM to PM
