@@ -16,7 +16,7 @@ express — the outline, folding, and commands that call `wec`.
 | Outline | Rules, actions, gates, rehearsals, repetitions, slots, and inputs. |
 | Folding | Every indented block. |
 | Check | Saves the file and runs `wec check`; `path:line:column:` lines become editor diagnostics. |
-| Run | Saves the file and runs `wec run`, with the verdict in the output channel. |
+| Run | Saves the file and runs `wec run`. The output channel can show the verdict, the live world, or the live world and its rehearsals. |
 
 ## Colours
 
@@ -56,8 +56,20 @@ compiler/bin/Debug/net10.0/wec.exe
 Set `world.compilerPath` to point at a specific binary. The extension resolves
 the 8.3 short path on Windows before launching, because CoreCLR rejects an
 application path containing `;` and this repository's folder name ends with one.
-The editor Run command leaves observations unknown. Use
-[`wec run --input`](../compiler/README.md) to supply them.
+## Observations and rehearsals
+
+Run leaves unspecified observations unknown. To try `sample.world` with a
+present listener and see its rehearsals, add this to your VS Code settings:
+
+```json
+{
+  "world.runInputs": { "you.presence": "present" },
+  "world.runOutput": "detailed-full"
+}
+```
+
+Change `present` to `gone` to compare the two runs. The `detailed` format
+shows only the live world, and `verdict` is the default.
 
 ## Layout
 

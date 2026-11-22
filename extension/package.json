@@ -1,9 +1,9 @@
 {
   "name": "world-execute-me",
-  "displayName": "world.execute(me); highlighting",
-  "description": "Language support for the world.execute(me);-inspired language.",
+  "displayName": "world.execute(me);",
+  "description": "Language support for the WIP world.execute(me);-inspired language.",
   "publisher": "ClemCa",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "repository": {
     "type": "git",
@@ -90,6 +90,20 @@
           "type": "string",
           "default": "",
           "description": "Path to wec.exe. Empty searches the workspace for compiler/bin/{Release,Debug}/net10.0/wec.exe."
+        },
+        "world.runInputs": {
+          "type": "object",
+          "scope": "resource",
+          "default": {},
+          "additionalProperties": { "type": "string" },
+          "description": "Observations passed to wec run, as paths mapped to values (for example, \"you.presence\": \"present\")."
+        },
+        "world.runOutput": {
+          "type": "string",
+          "scope": "resource",
+          "enum": ["verdict", "detailed", "detailed-full"],
+          "default": "verdict",
+          "description": "Run output: verdict only, live world as JSON, or live world and rehearsals as JSON."
         }
       }
     },

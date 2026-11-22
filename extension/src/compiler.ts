@@ -55,17 +55,30 @@ async function checkOrRun(mode: 'check' | 'run'): Promise<void> {
 		return;
 	}
 
-	if (document.isDirty) {
-		await document.save();
+	if (document.isDirty && !(await document.save())) {
+		return;
 	}
+
+	const args: string[] = [mode];
+	if (mode === 'run') {
+		const config = vscode.workspace.getConfiguration('world', document.uri);
+		const format = config.get<string>('runOutput', 'verdict');
+		if (format === 'detailed' || format === 'detailed-full') {
+			args.push(`--${format}`);
+		}
+		for (const [input, value] of Object.entries(config.get<Record<string, string>>('runInputs', {}))) {
+			args.push('--input', `${input}=${value}`);
+		}
+	}
+	args.push(document.uri.fsPath);
 
 	diagnostics.clear();
 	output.clear();
 	output.show(true);
-	output.appendLine(`> ${compiler} ${mode} ${document.uri.fsPath}`);
+	output.appendLine(`> ${[compiler, ...args].map(arg => /\s|;/.test(arg) ? `"${arg}"` : arg).join(' ')}`);
 
 	try {
-		const result = await exec(compiler, [mode, document.uri.fsPath], path.dirname(compiler));
+		const result = await exec(compiler, args, path.dirname(compiler));
 		if (result.stdout.length > 0) {
 			output.append(result.stdout);
 		}

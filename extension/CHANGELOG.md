@@ -1,5 +1,11 @@
 # Change Log
 
+## [0.2.0]
+
+- Updated highlighting, snippets, indentation, and outline for rules, actions,
+  inputs, slots, explicit transfers, and rehearsals.
+- Run can supply observations and display live state and rehearsals.
+
 ## [0.1.1] - 2026-11-05
 
 - Added `/* ... */` block comments to the grammar and language configuration.
