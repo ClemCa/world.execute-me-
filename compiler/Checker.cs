@@ -1,487 +1,328 @@
 namespace WorldExecuteMe.Compiler;
 
-//! static checks run after the AST exists and before anything executes. they are
-//! deliberately conservative: names must be bound, links must point at a claim
-//! that exists, and the calls with fixed shapes must use them.
-public static class Checker
+public sealed record Rule(Signature Signature, Fact[] Premises, Fact Conclusion);
+public sealed record CheckedModule(Module Module, Dictionary<string, CellStmt> Cells,
+    Dictionary<string, ActionStmt> Actions, List<Rule> Rules);
+
+public sealed class Checker(Diagnostics diagnostics)
 {
-    public static void Check(Module module, Diagnostics diagnostics)
+    private static readonly HashSet<string> NoParameters = [];
+    private readonly Dictionary<string, CellStmt> cells = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ActionStmt> actions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> ruleNames = new(StringComparer.Ordinal);
+    private readonly List<Rule> rules = [];
+    private readonly Dictionary<string, List<(string Name, Source At)>> dependencies = new(StringComparer.Ordinal);
+    private readonly HashSet<Fact> givens = [];
+
+    public static CheckedModule Check(Module module, Diagnostics diagnostics) =>
+        new Checker(diagnostics).Check(module);
+
+    private CheckedModule Check(Module module)
     {
-        var functions = new Dictionary<string, FuncHead>(StringComparer.Ordinal);
-        var claims = new HashSet<string>(StringComparer.Ordinal);
-
-        CollectFunctions(module.Body, functions, diagnostics);
-        CollectClaims(module.Body, claims);
-        new Walk(diagnostics, functions, claims).Module(module);
-    }
-
-    private static void CollectFunctions(
-        IEnumerable<Stmt> body,
-        Dictionary<string, FuncHead> functions,
-        Diagnostics diagnostics)
-    {
-        foreach (var statement in body)
-        {
-            if (statement is not BlockStmt block)
-            {
-                continue;
-            }
-
-            if (block.Head is FuncHead function && !functions.TryAdd(function.Name, function))
-            {
-                diagnostics.Error(block.Line, block.Column, $"function '{function.Name}' is declared twice");
-            }
-
-            CollectFunctions(block.Body, functions, diagnostics);
-        }
-    }
-
-    private static void CollectClaims(IEnumerable<Stmt> body, HashSet<string> claims)
-    {
-        foreach (var statement in body)
+        foreach (var statement in module.Body)
         {
             switch (statement)
             {
-                case ClaimStmt claim:
-                    claims.Add(ClaimKey.Of(claim.Claim));
+                case CellStmt cell:
+                    CheckCell(cell);
                     break;
-
-                case CallStmt call:
-                    CollectArgClaims(call.Call.Args, claims);
-                    break;
-
-                case BlockStmt block:
-                    switch (block.Head)
-                    {
-                        case ClaimHead head:
-                            claims.Add(ClaimKey.Of(head.Claim));
-                            break;
-
-                        case WhenHead head:
-                            claims.Add(ClaimKey.Of(head.Condition));
-                            break;
-
-                        case IfHead head:
-                            claims.Add(ClaimKey.Of(head.Condition));
-                            break;
-
-                        case UntilHead head:
-                            claims.Add(ClaimKey.Of(head.Condition));
-                            break;
-
-                        case FuncHead head:
-                            CollectArgClaims(head.Params, claims);
-                            break;
-                    }
-
-                    CollectClaims(block.Body, claims);
+                case ActionStmt action when !actions.TryAdd(action.Signature.Name, action):
+                    Error(action.At, $"duplicate action '{action.Signature.Name}'");
                     break;
             }
         }
-    }
-
-    private static void CollectArgClaims(IEnumerable<Arg> args, HashSet<string> claims)
-    {
-        foreach (var argument in args)
-        {
-            switch (argument)
-            {
-                case ClaimArg claim:
-                    claims.Add(ClaimKey.Of(claim.Value));
-                    break;
-
-                case NamedArg named:
-                    CollectArgClaims([named.Value], claims);
-                    break;
-            }
-        }
-    }
-
-    private sealed class Walk(
-        Diagnostics diagnostics,
-        Dictionary<string, FuncHead> functions,
-        HashSet<string> claims)
-    {
-        private readonly List<HashSet<string>> scopes = [];
-        private int line;
-        private int column;
-
-        public void Module(Module module)
-        {
-            scopes.Add(["me", "i", "you"]);
-            Statements(module.Body);
-        }
-
-        private void Statements(IEnumerable<Stmt> body)
-        {
-            foreach (var statement in body)
-            {
-                line = statement.Line;
-                column = statement.Column;
-                Statement(statement);
-            }
-        }
-
-        private void Statement(Stmt statement)
+        foreach (var statement in module.Body)
         {
             switch (statement)
             {
-                case ClaimStmt claim:
-                    CheckClaim(claim.Claim);
+                case CellStmt:
                     break;
-
-                case CallStmt call:
-                    CheckCall(call.Call, call.Line, call.Column);
-                    break;
-
-                case DeclareStmt declare:
-                    CheckExpr(declare.Value);
-                    scopes[^1].Add(declare.Name.Root);
-                    break;
-
-                case ExpectStmt:
-                    break;
-
-                case BlockStmt block:
-                    line = block.Line;
-                    column = block.Column;
-                    CheckHead(block);
-                    scopes.Add([]);
-                    if (block.Head is FuncHead function)
+                case GivenStmt given:
+                    CheckOrdinaryFact(given.Fact, given.At, NoParameters);
+                    if (givens.Contains(given.Fact.Opposite))
                     {
-                        BindParams(function.Params);
+                        Error(given.At, $"contradictory starting facts: {given.Fact} and {given.Fact.Opposite}");
                     }
-                    Statements(block.Body);
-                    scopes.RemoveAt(scopes.Count - 1);
+                    givens.Add(given.Fact);
                     break;
-            }
-        }
-
-        private void CheckHead(BlockStmt block)
-        {
-            switch (block.Head)
-            {
-                case ClaimHead claim:
-                    CheckClaim(claim.Claim);
+                case RuleStmt rule:
+                    CheckRule(rule);
                     break;
-
-                case WhenHead whenHead:
-                    CheckClaim(whenHead.Condition);
+                case ActionStmt action when ReferenceEquals(actions[action.Signature.Name], action):
+                    CheckAction(action);
                     break;
-
-                case IfHead ifHead:
-                    CheckClaim(ifHead.Condition);
+                case ActionStmt:
                     break;
-
-                case UntilHead until:
-                    CheckClaim(until.Condition);
-                    break;
-
-                case FuncHead function:
-                    foreach (var parameter in function.Params)
-                    {
-                        CheckArg(parameter);
-                    }
-                    break;
-            }
-        }
-
-        private void CheckCall(Call call, int callLine, int callColumn)
-        {
-            line = callLine;
-            column = callColumn;
-            var name = call.Name.Text;
-
-            switch (name)
-            {
-                case "assert":
-                {
-                    var claim = ClaimArg(call, 1, "assert");
-                    if (claim is not null)
-                    {
-                        CheckClaim(claim);
-                    }
-                    break;
-                }
-
-                case "retract":
-                {
-                    var claim = ClaimArg(call, 1, "retract");
-                    if (claim is not null)
-                    {
-                        CheckClaim(claim);
-                        CheckLink(claim);
-                    }
-                    break;
-                }
-
-                case "relate":
-                case "contradict":
-                {
-                    if (call.Args.Count != 2)
-                    {
-                        diagnostics.Error(line, column, $"{name} expects 2 arguments, got {call.Args.Count}");
-                        break;
-                    }
-                    foreach (var argument in call.Args)
-                    {
-                        var claim = ClaimOf(argument);
-                        if (claim is null)
-                        {
-                            diagnostics.Error(line, column, $"{name} arguments must be claims");
-                            continue;
-                        }
-                        CheckClaim(claim);
-                        CheckLink(claim);
-                    }
-                    break;
-                }
-
-                case "isolate":
-                {
-                    var target = ExprArg(call, 1, "isolate");
-                    if (target is not null)
-                    {
-                        RequireExprPaths(target);
-                    }
-                    break;
-                }
-
-                case "fuse":
-                {
-                    if (call.Args.Count != 2)
-                    {
-                        diagnostics.Error(line, column, $"fuse expects 2 arguments, got {call.Args.Count}");
-                        break;
-                    }
-                    foreach (var argument in call.Args)
-                    {
-                        var target = ExprOf(argument);
-                        if (target is null)
-                        {
-                            diagnostics.Error(line, column, "fuse arguments must be paths");
-                            continue;
-                        }
-                        RequireExprPaths(target);
-                    }
-                    break;
-                }
-
-                case "prove":
-                {
-                    if (call.Args.Count == 0)
-                    {
-                        break;
-                    }
-                    if (call.Args.Count != 1)
-                    {
-                        diagnostics.Error(line, column, "prove takes no argument or one claim");
-                        break;
-                    }
-                    var claim = ClaimOf(call.Args[0]);
-                    if (claim is null)
-                    {
-                        diagnostics.Error(line, column, "prove expects a claim");
-                        break;
-                    }
-                    CheckClaim(claim);
-                    break;
-                }
-
-                case "give":
-                case "grant":
-                case "share":
-                {
-                    var target = ExprArg(call, 1, name);
-                    if (target is not null)
-                    {
-                        RequireExprPaths(target);
-                    }
-                    break;
-                }
-
-                case "claim":
-                    diagnostics.Error(line, column, "claim(...) is only a block head");
-                    break;
-
                 default:
-                    if (!functions.TryGetValue(name, out var function))
-                    {
-                        diagnostics.Error(line, column, $"unknown call '{name}'");
-                        break;
-                    }
-                    if (call.Args.Count != function.Params.Count)
-                    {
-                        diagnostics.Error(
-                            line,
-                            column,
-                            $"{name} expects {function.Params.Count} argument(s), got {call.Args.Count}");
-                    }
-                    foreach (var argument in call.Args)
-                    {
-                        CheckArg(argument);
-                    }
+                    CheckLive(statement);
                     break;
             }
         }
-
-        private Claim? ClaimArg(Call call, int count, string name)
-        {
-            if (call.Args.Count != count)
-            {
-                diagnostics.Error(line, column, $"{name} expects {count} argument(s), got {call.Args.Count}");
-                return null;
-            }
-
-            var claim = ClaimOf(call.Args[0]);
-            if (claim is null)
-            {
-                diagnostics.Error(line, column, $"{name} expects a claim");
-            }
-            return claim;
-        }
-
-        private Expr? ExprArg(Call call, int count, string name)
-        {
-            if (call.Args.Count != count)
-            {
-                diagnostics.Error(line, column, $"{name} expects {count} argument(s), got {call.Args.Count}");
-                return null;
-            }
-
-            var expression = ExprOf(call.Args[0]);
-            if (expression is null)
-            {
-                diagnostics.Error(line, column, $"{name} expects an expression");
-            }
-            return expression;
-        }
-
-        private void CheckLink(Claim claim)
-        {
-            var key = ClaimKey.Of(claim);
-            if (!claims.Contains(key))
-            {
-                diagnostics.Error(line, column, $"link target is not a claim in this program: {key}");
-            }
-        }
-
-        private void CheckClaim(Claim claim)
-        {
-            foreach (var part in claim.Parts)
-            {
-                var simple = part.Simple;
-                RequirePath(simple.Subject);
-
-                switch (simple.Predicate)
-                {
-                    case IsPredicate isPredicate:
-                        CheckExpr(isPredicate.Value);
-                        break;
-
-                    case HasPredicate has:
-                        if (has.Value is not null)
-                        {
-                            CheckExpr(has.Value);
-                        }
-                        break;
-
-                    case CanPredicate can:
-                        CheckExpr(can.Value);
-                        break;
-
-                    case ActionPredicate action:
-                        RequireExprPaths(action.Value);
-                        break;
-                }
-            }
-        }
-
-        private void CheckExpr(Expr expression)
-        {
-            if (expression is BinaryExpr binary)
-            {
-                CheckExpr(binary.Left);
-                CheckExpr(binary.Right);
-            }
-        }
-
-        private void RequireExprPaths(Expr expression)
-        {
-            switch (expression)
-            {
-                case ValueExpr { Value: PathValue path }:
-                    RequirePath(path.Path);
-                    break;
-
-                case BinaryExpr binary:
-                    RequireExprPaths(binary.Left);
-                    RequireExprPaths(binary.Right);
-                    break;
-            }
-        }
-
-        private void RequirePath(Path path)
-        {
-            if (!IsBound(path.Root))
-            {
-                diagnostics.Error(line, column, $"unbound name '{path.Root}'");
-            }
-        }
-
-        private void BindParams(IEnumerable<Arg> parameters)
-        {
-            foreach (var parameter in parameters)
-            {
-                if (ExprOf(parameter) is ValueExpr { Value: PathValue path })
-                {
-                    scopes[^1].Add(path.Path.Root);
-                }
-            }
-        }
-
-        private bool IsBound(string name)
-        {
-            for (var i = scopes.Count - 1; i >= 0; i--)
-            {
-                if (scopes[i].Contains(name))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private void CheckArg(Arg argument)
-        {
-            switch (argument)
-            {
-                case ExprArg expression:
-                    CheckExpr(expression.Value);
-                    break;
-
-                case ClaimArg claim:
-                    CheckClaim(claim.Value);
-                    break;
-
-                case NamedArg named:
-                    CheckArg(named.Value);
-                    break;
-            }
-        }
-
-        private static Claim? ClaimOf(Arg argument) => argument switch
-        {
-            ClaimArg claim => claim.Value,
-            NamedArg named => ClaimOf(named.Value),
-            _ => null,
-        };
-
-        private static Expr? ExprOf(Arg argument) => argument switch
-        {
-            ExprArg expression => expression.Value,
-            NamedArg named => ExprOf(named.Value),
-            _ => null,
-        };
+        CheckActionCycles();
+        return new CheckedModule(module, cells, actions, rules);
     }
+
+    private void CheckCell(CellStmt cell)
+    {
+        if (!cells.TryAdd(cell.Path, cell))
+        {
+            Error(cell.At, $"duplicate slot or input '{cell.Path}'");
+        }
+        if (cell.Domain.Distinct().Count() != cell.Domain.Length)
+        {
+            Error(cell.At, $"duplicate value in domain of '{cell.Path}'");
+        }
+        if (cell.Initial is { } initial && !cell.Domain.Contains(initial))
+        {
+            Error(cell.At, $"initial value '{initial}' is outside the domain of '{cell.Path}'");
+        }
+    }
+
+    private HashSet<string> CheckSignature(Signature signature, Source at)
+    {
+        var parameters = signature.Parameters.ToHashSet(StringComparer.Ordinal);
+        if (parameters.Count != signature.Parameters.Length)
+        {
+            Error(at, $"duplicate parameter in '{signature}'");
+        }
+        return parameters;
+    }
+
+    private void CheckRule(RuleStmt rule)
+    {
+        var signature = rule.Signature;
+        if (!ruleNames.Add(signature.Name))
+        {
+            Error(rule.At, $"duplicate rule '{signature.Name}'");
+        }
+        var parameters = CheckSignature(signature, rule.At);
+        if (rule.Body is not [ImplicationStmt implication])
+        {
+            Error(rule.At, "a rule body must contain exactly one implication");
+            return;
+        }
+
+        foreach (var name in parameters)
+        {
+            if (!implication.Premises.Any(fact => Names.Head(fact.Subject) == name))
+            {
+                Error(implication.At, $"rule parameter '{name}' must occur as a subject on the left of '=>'");
+            }
+        }
+        foreach (var fact in implication.Premises)
+        {
+            CheckFact(fact, implication.At, parameters, NoParameters);
+        }
+        CheckOrdinaryFact(implication.Conclusion, implication.At, parameters);
+        rules.Add(new Rule(signature, implication.Premises, implication.Conclusion));
+    }
+
+    private void CheckAction(ActionStmt action)
+    {
+        var parameters = CheckSignature(action.Signature, action.At);
+        var called = dependencies[action.Signature.Name] = [];
+        var hasEffects = false;
+        foreach (var statement in action.Body)
+        {
+            if (statement is RequiresStmt requirement)
+            {
+                if (hasEffects)
+                {
+                    Error(statement.At, "'requires' must come before the action's effects");
+                }
+                CheckCondition(requirement.Condition, requirement.At, parameters, called);
+            }
+            else
+            {
+                hasEffects = true;
+                if (!CheckEffect(statement, parameters, called))
+                {
+                    Error(statement.At, "an action body accepts only 'requires', 'switch', 'emit', transfers, and action calls");
+                }
+            }
+        }
+        if (!hasEffects)
+        {
+            Error(action.At, "an action needs at least one effect");
+        }
+    }
+
+    private void CheckLive(Stmt statement)
+    {
+        switch (statement)
+        {
+            case ClaimStmt claim:
+                CheckCondition(claim.Condition, claim.At, NoParameters, null);
+                break;
+            case WhenStmt gate:
+                CheckCondition(gate.Condition, gate.At, NoParameters, null);
+                foreach (var child in gate.Body)
+                {
+                    CheckLive(child);
+                }
+                break;
+            case SupposeStmt suppose:
+                CheckFact(suppose.Premise, suppose.At, NoParameters, NoParameters);
+                if (cells.ContainsKey(suppose.Premise.Subject) && suppose.Premise.Negated)
+                {
+                    Error(suppose.At, "'suppose' on a slot or input needs a concrete value");
+                }
+                foreach (var child in suppose.Body)
+                {
+                    CheckLive(child);
+                }
+                break;
+            case RepeatStmt repeat:
+                foreach (var child in repeat.Body)
+                {
+                    CheckLive(child);
+                }
+                break;
+            default:
+                if (!CheckEffect(statement, NoParameters, null))
+                {
+                    Error(statement.At, statement switch
+                    {
+                        RuleStmt or ActionStmt or GivenStmt or CellStmt => "declarations belong at the top level",
+                        ImplicationStmt => "an implication belongs inside a rule",
+                        RequiresStmt => "'requires' belongs inside an action",
+                        _ => "unexpected statement",
+                    });
+                }
+                break;
+        }
+    }
+
+    private bool CheckEffect(Stmt statement, HashSet<string> parameters, List<(string Name, Source At)>? called)
+    {
+        switch (statement)
+        {
+            case EmitStmt:
+                return true;
+            case InvokeStmt invoke:
+                CheckTerm(invoke.Term, invoke.At, called);
+                return true;
+            case SwitchStmt change:
+                if (parameters.Contains(Names.Head(change.Path)))
+                {
+                    return true; // Validated against the resolved slot at runtime.
+                }
+                if (!cells.TryGetValue(change.Path, out var cell))
+                {
+                    Error(change.At, $"unknown slot '{change.Path}'");
+                }
+                else if (cell.IsInput)
+                {
+                    Error(change.At, $"input '{cell.Path}' is read-only");
+                }
+                else
+                {
+                    CheckValue(cell, change.From, change.At, parameters);
+                    CheckValue(cell, change.To, change.At, parameters);
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void CheckCondition(Condition condition, Source at, HashSet<string> parameters,
+        List<(string Name, Source At)>? called)
+    {
+        foreach (var test in condition.Alternatives.SelectMany(group => group))
+        {
+            if (test is FactTest fact)
+            {
+                CheckFact(fact.Fact, at, parameters, parameters);
+            }
+            else if (test is CanTest can)
+            {
+                CheckTerm(can.Term, at, called);
+            }
+        }
+    }
+
+    private void CheckTerm(ActionTerm term, Source at, List<(string Name, Source At)>? called)
+    {
+        if (term is not Call call)
+        {
+            return;
+        }
+        if (!actions.TryGetValue(call.Name, out var action))
+        {
+            Error(at, $"unknown action '{call.Name}'");
+        }
+        else if (call.Arguments.Length != action.Signature.Parameters.Length)
+        {
+            Error(at, $"action '{call.Name}' expects {action.Signature.Parameters.Length} arguments, got {call.Arguments.Length}");
+        }
+        else
+        {
+            called?.Add((call.Name, at));
+        }
+    }
+
+    private void CheckOrdinaryFact(Fact fact, Source at, HashSet<string> subjectParameters)
+    {
+        if (!subjectParameters.Contains(Names.Head(fact.Subject)) && cells.ContainsKey(fact.Subject))
+        {
+            Error(at, $"facts cannot write slot or input '{fact.Subject}'");
+        }
+    }
+
+    private void CheckFact(Fact fact, Source at, HashSet<string> subjectParameters, HashSet<string> valueParameters)
+    {
+        if (subjectParameters.Contains(Names.Head(fact.Subject)) || !cells.TryGetValue(fact.Subject, out var cell))
+        {
+            return;
+        }
+        if (fact.Relation == Relation.Has)
+        {
+            Error(at, $"use 'is' to test slot or input '{cell.Path}'");
+            return;
+        }
+        CheckValue(cell, fact.Value, at, valueParameters);
+    }
+
+    private void CheckValue(CellStmt cell, string value, Source at, HashSet<string> valueParameters)
+    {
+        if (!valueParameters.Contains(value) && !cell.Domain.Contains(value))
+        {
+            Error(at, $"'{value}' is outside the domain of '{cell.Path}'");
+        }
+    }
+
+    private void CheckActionCycles()
+    {
+        var open = new HashSet<string>(StringComparer.Ordinal);
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in dependencies.Keys)
+        {
+            Visit(name);
+        }
+
+        void Visit(string name)
+        {
+            if (done.Contains(name))
+            {
+                return;
+            }
+            open.Add(name);
+            foreach (var (target, at) in dependencies[name])
+            {
+                if (open.Contains(target))
+                {
+                    Error(at, $"recursive action dependency on '{target}'");
+                }
+                else
+                {
+                    Visit(target);
+                }
+            }
+            open.Remove(name);
+            done.Add(name);
+        }
+    }
+
+    private void Error(Source at, string message) => diagnostics.Error(at.Line, at.Column, message);
 }

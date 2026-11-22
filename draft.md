@@ -1,3 +1,9 @@
+> **Design archive.** This file records earlier explorations, including the
+> section titled “Chosen semantics (provisional)”. The current language is
+> specified in [syntax.md](syntax.md) and illustrated in [sample.world](sample.world)
+> and [main.world](main.world). In particular, reaching the end of a block no
+> longer proves its claim, and a rehearsal does not promote effects to its parent.
+
 programming language has a concept of entities with various persons
 
 the subject is me to pass as a reference and I as a value comparison

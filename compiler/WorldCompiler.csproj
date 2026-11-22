@@ -19,8 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The grammar is data, not code: it ships beside the executable and is
-         compiled to grammar.cta on first use. -->
+    <!-- The source grammar ships beside the executable and is cached on first use. -->
     <None Include="..\grammar.ct" Link="grammar.ct" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

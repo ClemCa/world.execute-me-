@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ClemToken;
 
 namespace WorldExecuteMe.Compiler;
@@ -42,6 +44,8 @@ public sealed record SyntaxNode(string Name, string Value, List<SyntaxNode> Chil
         if (Name == name)
         {
             yield return this;
+            // Grammar rules can wrap a token with the same name (e.g. word).
+            yield break;
         }
         foreach (var child in Children)
         {
@@ -113,11 +117,12 @@ public static class SyntaxFile
         Navigator navigator = text.Parse();
         if (navigator.Children == 0)
         {
+            diagnostics.Error(number, indent + 1, "line did not parse");
             return null;
         }
 
         var root = Copy(navigator.CurrentTree());
-        var error = Find(root, "Error");
+        var error = root.Find("Error");
         if (error is not null)
         {
             var preview = error.Value.Replace("\r", "\\r").Replace("\n", "\\n");
@@ -129,8 +134,7 @@ public static class SyntaxFile
             return null;
         }
 
-        var program = Find(root, "program");
-        var line = program is null ? null : Find(program, "line");
+        var line = root.Find("program")?.Find("line");
         if (line is null || line.Children.Count == 0)
         {
             diagnostics.Error(number, 1, "line did not produce a statement shape");
@@ -138,13 +142,13 @@ public static class SyntaxFile
         }
 
         var shape = line.Children[0];
-        var body = Find(shape, "line_body");
+        var body = shape.Find("line_body");
         if (body is null)
         {
             return [];
         }
 
-        var statements = body.Children.Where(c => c.Name == "statement").ToList();
+        var statements = body.FindAll("statement").ToList();
         if (statements.Count == 0)
         {
             return [];
@@ -160,7 +164,6 @@ public static class SyntaxFile
     private static bool LoadGrammar(Diagnostics diagnostics)
     {
         var source = System.IO.Path.Combine(AppContext.BaseDirectory, "grammar.ct");
-        var compiled = System.IO.Path.ChangeExtension(source, ".cta");
 
         if (!File.Exists(source))
         {
@@ -170,20 +173,29 @@ public static class SyntaxFile
 
         try
         {
-            if (!File.Exists(compiled) || File.GetLastWriteTimeUtc(source) > File.GetLastWriteTimeUtc(compiled))
+            var grammar = File.ReadAllText(source);
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(grammar)));
+            var compiled = System.IO.Path.Combine(AppContext.BaseDirectory, $"grammar-{hash}.cta");
+            if (!File.Exists(compiled))
             {
                 // Compile to a private file and move it into place. Two `wec`
-                // processes may start together; neither may read a half-written
-                // cache, so the visible path only ever holds a complete file.
+                // processes may start together; never replace the winner's file.
                 var temporary = compiled + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.ReadAllText(source).ToGrammar(temporary);
                 try
                 {
-                    File.Move(temporary, compiled, true);
+                    grammar.ToGrammar(temporary);
+                    File.Move(temporary, compiled);
                 }
-                catch (IOException)
+                catch (IOException) when (File.Exists(compiled))
                 {
-                    // Another process won the race and holds the cache open.
+                    // Another process published the same compiled grammar.
+                }
+                catch (UnauthorizedAccessException) when (File.Exists(compiled))
+                {
+                    // On Windows the winning process may already hold it open.
+                }
+                finally
+                {
                     File.Delete(temporary);
                 }
             }
@@ -205,22 +217,6 @@ public static class SyntaxFile
             children.Add(Copy(child));
         }
         return new SyntaxNode(tree.Token.Name, tree.Token.Value, children, tree.Token.Start);
-    }
-
-    private static SyntaxNode? Find(SyntaxNode node, string name)
-    {
-        if (node.Name == name)
-        {
-            return node;
-        }
-        foreach (var child in node.Children)
-        {
-            if (Find(child, name) is { } found)
-            {
-                return found;
-            }
-        }
-        return null;
     }
 
     private readonly record struct SourceLine(int Number, string Body, string Terminator, bool HasBreak);

@@ -1,104 +1,96 @@
 namespace WorldExecuteMe.Compiler;
 
-//! the abstract shape of a program. it keeps no ClemToken types: the parse copy
-//! is a separate stage, and every later pass works on these records only.
 public sealed record Module(List<Stmt> Body);
 
-public abstract record Stmt(int Line, int Column);
+public readonly record struct Source(int Line, int Column);
 
-//! a bare claim used as a statement, e.g. `i can give light` or `counter is 3`.
-public sealed record ClaimStmt(int Line, int Column, Claim Claim) : Stmt(Line, Column);
-
-//! `assert(...)`, `retract(...)`, `example()`, ...
-public sealed record CallStmt(int Line, int Column, Call Call) : Stmt(Line, Column);
-
-//! `permanent counter is 3`
-public sealed record DeclareStmt(int Line, int Column, Path Name, Expr Value) : Stmt(Line, Column);
-
-//! `expect error`
-public sealed record ExpectStmt(int Line, int Column) : Stmt(Line, Column);
-
-//! a statement that opens an indented block. the head decides how the body is
-//! entered; the body is already nested by the time this record exists.
-public sealed record BlockStmt(int Line, int Column, BlockHead Head, List<Stmt> Body) : Stmt(Line, Column);
-
-public abstract record BlockHead;
-
-//! `claim(you is light):`
-public sealed record ClaimHead(Claim Claim) : BlockHead;
-
-//! `when <claim>:`, `if <claim>:`, `until <claim>:`
-public sealed record WhenHead(Claim Condition) : BlockHead;
-public sealed record IfHead(Claim Condition) : BlockHead;
-public sealed record UntilHead(Claim Condition) : BlockHead;
-
-//! any other `name(...):`, treated as a function body. `hypothesis(example):`
-//! declares the function named by its first argument.
-public sealed record FuncHead(string Name, List<Arg> Params) : BlockHead;
-
-//! `name(...)`, with named arguments allowed.
-public sealed record Call(Path Name, List<Arg> Args);
-
-public abstract record Arg;
-public sealed record ExprArg(Expr Value) : Arg;
-public sealed record ClaimArg(Claim Value) : Arg;
-public sealed record NamedArg(string Name, Arg Value) : Arg;
-
-//! values support `+` and `-` only, and evaluate left to right.
-public abstract record Expr;
-public sealed record ValueExpr(Value Value) : Expr;
-public sealed record BinaryExpr(Expr Left, string Op, Expr Right) : Expr;
-
-public abstract record Value;
-public sealed record NumberValue(long Number) : Value;
-public sealed record PathValue(Path Path) : Value;
-
-//! a dotted name. the AST stores the canonical text, so `i`, `i.glow`, and
-//! `a.b.c` compare and print without a separate segment list.
-public readonly record struct Path(string Text)
+public abstract record Stmt(Source At);
+public sealed record GivenStmt(Source At, Fact Fact) : Stmt(At);
+public sealed record CellStmt(Source At, string Path, string[] Domain, string? Initial) : Stmt(At)
 {
-    public string Root
+    public bool IsInput => Initial is null;
+}
+
+public sealed record RuleStmt(Source At, Signature Signature, List<Stmt> Body) : Stmt(At);
+public sealed record ActionStmt(Source At, Signature Signature, List<Stmt> Body) : Stmt(At);
+public sealed record ImplicationStmt(Source At, Fact[] Premises, Fact Conclusion) : Stmt(At);
+public sealed record RequiresStmt(Source At, Condition Condition) : Stmt(At);
+public sealed record ClaimStmt(Source At, Condition Condition) : Stmt(At);
+public sealed record WhenStmt(Source At, Condition Condition, List<Stmt> Body) : Stmt(At);
+public sealed record SupposeStmt(Source At, Fact Premise, List<Stmt> Body) : Stmt(At);
+public sealed record RepeatStmt(Source At, int Count, List<Stmt> Body) : Stmt(At);
+public sealed record SwitchStmt(Source At, string Path, string From, string To) : Stmt(At);
+public sealed record EmitStmt(Source At, Call Event) : Stmt(At);
+public sealed record InvokeStmt(Source At, ActionTerm Term) : Stmt(At);
+
+public sealed record Signature(string Name, string[] Parameters)
+{
+    public override string ToString() => $"{Name}({string.Join(", ", Parameters)})";
+}
+
+public enum Relation { Is, Has }
+
+public readonly record struct Fact(string Subject, Relation Relation, string Value, bool Negated = false)
+{
+    public Fact Opposite => this with { Negated = !Negated };
+    public override string ToString() =>
+        $"{Subject} {(Relation == Relation.Is ? "is" : "has")}{(Negated ? " not" : "")} {Value}";
+}
+
+// The grammar gives `and` precedence over `or`. Preserve both levels in the AST.
+public sealed record Condition(Test[][] Alternatives)
+{
+    public override string ToString() =>
+        string.Join(" or ", Alternatives.Select(group => string.Join(" and ", group.AsEnumerable())));
+}
+
+public abstract record Test;
+public sealed record FactTest(Fact Fact) : Test
+{
+    public override string ToString() => Fact.ToString();
+}
+public sealed record CanTest(ActionTerm Term) : Test
+{
+    public override string ToString() => $"can({Term})";
+}
+
+public abstract record ActionTerm;
+public sealed record Call(string Name, string[] Arguments) : ActionTerm
+{
+    public override string ToString() => $"{Name}({string.Join(", ", Arguments)})";
+}
+
+public enum TransferVerb { Give, Grant, Share }
+
+public sealed record Transfer(string Sender, TransferVerb Verb, string Recipient, string Payload) : ActionTerm
+{
+    public override string ToString() => $"{Sender} {Verb.ToString().ToLowerInvariant()} {Recipient} carrying {Payload}";
+}
+
+internal static class Names
+{
+    public static string Head(string path)
     {
-        get
-        {
-            var dot = Text.IndexOf('.');
-            return dot < 0 ? Text : Text[..dot];
-        }
+        var dot = path.IndexOf('.');
+        return dot < 0 ? path : path[..dot];
     }
 
-    public override string ToString() => Text;
-}
+    public static string Resolve(string name, IReadOnlyDictionary<string, string> bindings) =>
+        bindings.GetValueOrDefault(name, name);
 
-//! a claim splits at `and` / `or` for storage but keeps the compound order for
-//! evaluation. the first part always carries `And` as a neutral operator.
-public sealed record Claim(bool Negated, List<ClaimPart> Parts);
+    public static string ResolvePath(string path, IReadOnlyDictionary<string, string> bindings)
+    {
+        var head = Head(path);
+        return Resolve(head, bindings) + path[head.Length..];
+    }
 
-public sealed record ClaimPart(LogicOp Op, SimpleClaim Simple);
+    // Source values are already checked by the grammar; a value substituted
+    // into a name position must not be a number.
+    public static bool IsName(string value) => !char.IsAsciiDigit(value[0]);
 
-public sealed record SimpleClaim(Path Subject, Predicate Predicate);
-
-public abstract record Predicate;
-
-public sealed record IsPredicate(bool Negated, Expr Value) : Predicate;
-
-//! `has(light)` has a name and no value; `has(shape = round)` has both.
-public sealed record HasPredicate(string Name, Expr? Value) : Predicate;
-
-//! `can give light`: a capability, not an action.
-public sealed record CanPredicate(Verb Verb, Expr Value) : Predicate;
-
-//! `i give you`: the action itself.
-public sealed record ActionPredicate(Verb Verb, Expr Value) : Predicate;
-
-public enum Verb
-{
-    Give,
-    Grant,
-    Share,
-}
-
-public enum LogicOp
-{
-    And,
-    Or,
+    public static string Number(string text)
+    {
+        var digits = text.TrimStart('0');
+        return digits.Length == 0 ? "0" : digits;
+    }
 }

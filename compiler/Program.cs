@@ -9,6 +9,7 @@ internal static class Program
 {
     private const string Name = "wec";
     private const string Version = "0.1.0";
+    private const string RunUsage = "wec run [--input path=value] [--detailed | --detailed-full] [--trace] <file>";
 
     private static int Main(string[] args)
     {
@@ -60,7 +61,10 @@ internal static class Program
         }
 
         var module = AstBuilder.Build(lines, diagnostics);
-        Checker.Check(module, diagnostics);
+        if (!diagnostics.HasErrors)
+        {
+            Checker.Check(module, diagnostics);
+        }
         if (diagnostics.HasErrors)
         {
             diagnostics.Report(Console.Error, path);
@@ -71,8 +75,6 @@ internal static class Program
         return 0;
     }
 
-    //! temporary window into the pipeline. `check` is the product; `ast` exists
-    //! so shape mistakes are visible without a debugger.
     private static int DumpAst(string[] args)
     {
         if (args.Length != 1)
@@ -106,12 +108,16 @@ internal static class Program
         var detailed = false;
         var detailedFull = false;
         var trace = false;
+        List<string> inputArgs = [];
         string? path = null;
 
-        foreach (var arg in args)
+        for (var index = 0; index < args.Length; index++)
         {
-            switch (arg)
+            switch (args[index])
             {
+                case "--input" when index + 1 < args.Length:
+                    inputArgs.Add(args[++index]);
+                    break;
                 case "--detailed":
                     detailed = true;
                     break;
@@ -121,23 +127,18 @@ internal static class Program
                 case "--trace":
                     trace = true;
                     break;
-                default:
-                    if (path is null)
-                    {
-                        path = arg;
-                    }
-                    else
-                    {
-                        Console.Error.WriteLine($"usage: {Name} run [--detailed] [--detailed-full] [--trace] <file>");
-                        return 2;
-                    }
+                case var argument when path is null && !argument.StartsWith('-'):
+                    path = argument;
                     break;
+                default:
+                    Console.Error.WriteLine($"usage: {RunUsage}");
+                    return 2;
             }
         }
 
         if (path is null)
         {
-            Console.Error.WriteLine($"usage: {Name} run [--detailed] [--detailed-full] [--trace] <file>");
+            Console.Error.WriteLine($"usage: {RunUsage}");
             return 2;
         }
 
@@ -156,101 +157,118 @@ internal static class Program
         }
 
         var module = AstBuilder.Build(lines, diagnostics);
-        Checker.Check(module, diagnostics);
         if (diagnostics.HasErrors)
         {
             diagnostics.Report(Console.Error, path);
             return 1;
         }
-
-        var world = new World();
-        var evaluator = new Evaluator(world, diagnostics, trace);
-        var verdict = evaluator.Evaluate(module);
-
-        if (verdict == Verdict.Error)
+        var checkedModule = Checker.Check(module, diagnostics);
+        if (diagnostics.HasErrors)
         {
             diagnostics.Report(Console.Error, path);
+            return 1;
+        }
+        if (!ReadInputs(inputArgs, checkedModule, out var inputs))
+        {
+            return 2;
+        }
+
+        var evaluator = new Evaluator(checkedModule, trace);
+        var result = evaluator.Evaluate(inputs);
+        if (result.Failure is { } failure)
+        {
+            Console.Error.WriteLine($"{path}:{failure.At.Line}:{failure.At.Column}: {failure.Message}");
         }
 
         if (trace)
         {
-            foreach (var entry in evaluator.GetTrace())
+            foreach (var entry in evaluator.TraceEntries)
             {
                 Console.Error.WriteLine(entry);
             }
         }
 
-        if (detailedFull)
+        if (detailed || detailedFull)
         {
-            PrintDetailedFull(world);
-        }
-        else if (detailed)
-        {
-            PrintDetailed(world);
+            PrintDetailed(result, checkedModule, detailedFull ? evaluator.Rehearsals : null);
         }
         else
         {
-            Console.WriteLine(verdict switch
-            {
-                Verdict.True => "world is true",
-                Verdict.False => "world is false",
-                Verdict.Error => "world is error",
-                _ => "world is unknown",
-            });
+            Console.WriteLine($"world is {VerdictText(result)}");
         }
 
-        return verdict == Verdict.True ? 0 : 1;
+        return result.Verdict == Verdict.True ? 0 : 1;
     }
 
-    private static void PrintDetailed(World world)
+    private static bool ReadInputs(List<string> arguments, CheckedModule module, out Dictionary<string, string> inputs)
     {
-        var truths = world.Root.Own
-            .Where(t => !t.Key.StartsWith("permanent "))
-            .Select(t => t.Key)
-            .OrderBy(k => k)
-            .ToArray();
-
-        var output = new
+        inputs = new(StringComparer.Ordinal);
+        foreach (var argument in arguments)
         {
-            verdict = world.Root.Status == LayerStatus.Disproven ? "false" :
-                      world.Root.Status == LayerStatus.Errored ? "error" : "true",
-            truths,
-        };
-
-        var options = new JsonSerializerOptions { WriteIndented = true };
-        Console.WriteLine(JsonSerializer.Serialize(output, options));
-    }
-
-    private static void PrintDetailedFull(World world)
-    {
-        var layers = world.AllLayers.Select(l => new
-        {
-            label = l.Label,
-            kind = l.Kind.ToString(),
-            status = l.Status.ToString(),
-            parent = l.Parent?.Label ?? "null",
-            premises = l.Premises.ToArray(),
-            expectsError = l.ExpectsError,
-            sawError = l.SawError,
-            isolated = l.Isolated.ToArray(),
-            removed = l.Removed.ToArray(),
-            fusions = l.Fusions.Select(f => new { a = f.Item1, b = f.Item2 }).ToArray(),
-            ownTruths = l.Own.Select(t => new
+            var equals = argument.IndexOf('=');
+            if (equals <= 0 || equals == argument.Length - 1)
             {
-                key = t.Key,
-                origin = t.Origin.Label,
-            }).ToArray(),
-        }).ToArray();
+                Console.Error.WriteLine($"use --input path=value, got '{argument}'");
+                return false;
+            }
+            var path = argument[..equals];
+            var value = argument[(equals + 1)..];
+            if (!module.Cells.TryGetValue(path, out var cell) || !cell.IsInput)
+            {
+                Console.Error.WriteLine($"'{path}' is not a declared input");
+                return false;
+            }
+            if (value.All(char.IsAsciiDigit))
+            {
+                value = Names.Number(value);
+            }
+            if (!cell.Domain.Contains(value))
+            {
+                Console.Error.WriteLine($"'{value}' is outside the domain of '{path}' ({string.Join(" | ", cell.Domain)})");
+                return false;
+            }
+            if (!inputs.TryAdd(path, value))
+            {
+                Console.Error.WriteLine($"input '{path}' supplied more than once");
+                return false;
+            }
+        }
+        return true;
+    }
 
-        var output = new
+    private static string VerdictText(Execution scope) => scope.Verdict.ToString().ToLowerInvariant();
+
+    private static void PrintDetailed(Execution root, CheckedModule module, IReadOnlyList<Execution>? rehearsals)
+    {
+        var output = new Dictionary<string, object?>
         {
-            verdict = world.Root.Status == LayerStatus.Disproven ? "false" :
-                      world.Root.Status == LayerStatus.Errored ? "error" : "true",
-            layers,
+            ["verdict"] = VerdictText(root),
+            ["state"] = State(root.World),
+            ["truths"] = Truths(root.World),
+            ["events"] = root.Events,
         };
-
-        var options = new JsonSerializerOptions { WriteIndented = true };
+        if (rehearsals is not null)
+        {
+            output["rehearsals"] = rehearsals.Select(branch => new
+            {
+                branch.Id,
+                branch.Parent,
+                premise = branch.Premise.ToString(),
+                verdict = VerdictText(branch),
+                failure = branch.Failure?.Message,
+                state = State(branch.World),
+                truths = Truths(branch.World),
+                events = branch.Events,
+            });
+        }
+        var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         Console.WriteLine(JsonSerializer.Serialize(output, options));
+
+        Dictionary<string, string?> State(World world) => module.Cells.Keys.Order(StringComparer.Ordinal)
+            .ToDictionary(path => path, path => world.Values.GetValueOrDefault(path), StringComparer.Ordinal);
+
+        IEnumerable<string> Truths(World world) => world.Evidence.Keys.Where(fact => !module.Cells.ContainsKey(fact.Subject))
+            .Select(fact => fact.ToString()).Order(StringComparer.Ordinal);
     }
 
     private static int Unknown(string command)
@@ -267,15 +285,16 @@ internal static class Program
         Console.WriteLine("usage:");
         Console.WriteLine($"  {Name} check <file>");
         Console.WriteLine($"  {Name} ast <file>");
-        Console.WriteLine($"  {Name} run [--detailed] [--detailed-full] [--trace] <file>");
+        Console.WriteLine($"  {RunUsage}");
         Console.WriteLine($"  {Name} --version");
         Console.WriteLine($"  {Name} --help");
         Console.WriteLine();
-        Console.WriteLine("`check` parses the file and reports syntax errors.");
+        Console.WriteLine("`check` parses the file and reports static errors.");
         Console.WriteLine("`ast` prints the parsed module for debugging.");
         Console.WriteLine("`run` executes the program.");
-        Console.WriteLine("  --detailed      verdict + top-level truths as JSON");
-        Console.WriteLine("  --detailed-full verdict + all layers/branches as JSON");
+        Console.WriteLine("  --input         supply one input as path=value (repeatable)");
+        Console.WriteLine("  --detailed      verdict, current state, facts, and live events as JSON");
+        Console.WriteLine("  --detailed-full also includes rehearsal outcomes and local events");
         Console.WriteLine("  --trace         execution trace to stderr");
     }
 }

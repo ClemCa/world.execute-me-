@@ -21,11 +21,6 @@
     "comments": {
       "patterns": [
         {
-          "name": "comment.block.world",
-          "begin": "/\\*",
-          "end": "\\*/"
-        },
-        {
           "name": "comment.line.double-slash.world",
           "match": "//.*$"
         }
@@ -43,7 +38,7 @@
       "patterns": [
         {
           "name": "keyword.control.world",
-          "match": "\\b(?:if|when|until)\\b"
+          "match": "\\b(?:when|suppose|repeat)\\b"
         }
       ]
     },
@@ -51,7 +46,7 @@
       "patterns": [
         {
           "name": "storage.type.world",
-          "match": "\\bpermanent\\b"
+          "match": "\\b(?:given|slot|input|rule|action)\\b"
         }
       ]
     },
@@ -59,7 +54,7 @@
       "patterns": [
         {
           "name": "keyword.other.directive.world",
-          "match": "\\b(?:expect|error)\\b"
+          "match": "\\b(?:requires|switch|from|to|emit)\\b"
         }
       ]
     },
@@ -67,7 +62,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.world",
-          "match": "\\b(?:claim|assert|prove|isolate|fuse|retract|relate|contradict|hypothesis)\\b(?=\\s*\\()"
+          "match": "\\b(?:claim|can)\\b(?=\\s*\\()"
         }
       ]
     },
@@ -75,7 +70,7 @@
       "patterns": [
         {
           "name": "keyword.operator.predicate.world",
-          "match": "\\b(?:is|has|can)\\b"
+          "match": "\\b(?:is|has)\\b"
         }
       ]
     },
@@ -83,7 +78,7 @@
       "patterns": [
         {
           "name": "keyword.other.verb.world",
-          "match": "\\b(?:give|grant|share)\\b"
+          "match": "\\b(?:give|grant|share|carrying)\\b"
         }
       ]
     },
@@ -98,12 +93,12 @@
     "operators": {
       "patterns": [
         {
-          "name": "keyword.operator.assignment.world",
-          "match": "="
+          "name": "keyword.operator.implication.world",
+          "match": "=>"
         },
         {
-          "name": "keyword.operator.arithmetic.world",
-          "match": "[+-]"
+          "name": "keyword.operator.assignment.world",
+          "match": "[=|]"
         }
       ]
     },

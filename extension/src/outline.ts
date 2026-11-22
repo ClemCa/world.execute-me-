@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 interface Header {
 	line: number;
 	indent: number;
+	column: number;
 	label: string;
 	detail: string;
 	kind: vscode.SymbolKind;
@@ -76,48 +77,34 @@ function buildTree(document: vscode.TextDocument): Node[] {
 	return roots;
 }
 
-/** `permanent` is a symbol too, but it does not open a block. */
+/** Only block headers and cell declarations get outline symbols. */
 function headerOf(text: string, line: number, indent: number): Header | undefined {
 	const code = stripComment(text).trimEnd();
-	if (code.endsWith(':')) {
-		const label = code.slice(0, -1).trim();
-		if (label.length === 0) {
-			return undefined;
-		}
-		return { line, indent, label, block: true, ...describe(label) };
+	const tail = code.replace(/;$/, '');
+	const start = tail.lastIndexOf(';') + 1;
+	const statement = tail.slice(start).trim();
+	const column = start + indentation(tail.slice(start));
+	const block = /^(rule|action|when|suppose|repeat)\b.*:$/.exec(statement);
+	if (block !== null) {
+		const kind = block[1] === 'action' || block[1] === 'rule'
+			? vscode.SymbolKind.Function
+			: vscode.SymbolKind.Event;
+		return { line, indent, column, label: statement.slice(0, -1), block: true, detail: block[1], kind };
 	}
 
-	const declaration = /^permanent\s+([A-Za-z_][A-Za-z0-9_.]*)\s+is\s+(.+?);?$/.exec(code.trim());
+	const declaration = /^(slot|input)\s+([A-Za-z_][A-Za-z0-9_.]*)\s*:\s*(.+)$/.exec(statement);
 	if (declaration !== null) {
 		return {
 			line,
 			indent,
-			label: `permanent ${declaration[1]}`,
-			detail: `= ${declaration[2]}`,
-			kind: vscode.SymbolKind.Constant,
+			column,
+			label: statement,
+			detail: declaration[1],
+			kind: declaration[1] === 'input' ? vscode.SymbolKind.Constant : vscode.SymbolKind.Variable,
 			block: false,
 		};
 	}
 	return undefined;
-}
-
-function describe(label: string): { detail: string; kind: vscode.SymbolKind } {
-	if (/^claim\s*\(/.test(label)) {
-		return { detail: 'claim', kind: vscode.SymbolKind.Object };
-	}
-	if (/^if\b/.test(label)) {
-		return { detail: 'hypothesis', kind: vscode.SymbolKind.Boolean };
-	}
-	if (/^when\b/.test(label)) {
-		return { detail: 'gate', kind: vscode.SymbolKind.Event };
-	}
-	if (/^until\b/.test(label)) {
-		return { detail: 'loop', kind: vscode.SymbolKind.Namespace };
-	}
-	if (/^hypothesis\s*\(/.test(label)) {
-		return { detail: 'function', kind: vscode.SymbolKind.Function };
-	}
-	return { detail: 'call block', kind: vscode.SymbolKind.Method };
 }
 
 function toSymbol(document: vscode.TextDocument, node: Node): vscode.DocumentSymbol {
@@ -129,9 +116,9 @@ function toSymbol(document: vscode.TextDocument, node: Node): vscode.DocumentSym
 		new vscode.Range(node.header.line, 0, endLine, document.lineAt(endLine).text.length),
 		new vscode.Range(
 			node.header.line,
-			node.header.indent,
+			node.header.column,
 			node.header.line,
-			node.header.indent + node.header.label.length,
+			node.header.column + node.header.label.length,
 		),
 	);
 	symbol.children = node.children.map(child => toSymbol(document, child));

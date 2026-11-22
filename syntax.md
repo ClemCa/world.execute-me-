@@ -1,210 +1,142 @@
-# Draft syntax
+# World syntax
 
-Status: **draft**, parsed by `grammar.ct`. The grammar keeps the block
-structure flat and captures each line's indentation, because ClemToken has no
-INDENT/DEDENT tokens; the AST builder nests by column.
+[`grammar.ct`](grammar.ct) is the source grammar. [`sample.world`](sample.world)
+is the small language example; [`main.world`](main.world) applies the same
+language to the song. [`draft.md`](draft.md) records earlier designs.
 
-The program argues one claim and then attacks it. Each feature appears where the
-argument needs it, rather than as a tour. It is meant to exercise the semantics
-in `draft.md`, not to be an executable test. The complete, executable form of
-this example is `sample.world`.
+The language distinguishes what the world **supplies**, what **follows** from
+it, and what an actor **does**. A claim checks the result; it cannot supply its
+own evidence.
 
-## The argument
+## Initial state
 
-```
-you is light
-  1. you has(light)            moved in from i
-  2. you has(warmth)           copied from i
-  3. you has(shape = round)    shared with i
-  4. you has(glow)             re-derived three times
-```
+```world
+given i is lamp
+given i has light
+given you is shell
 
-The subpoints are proven first. The claim is stated last, and closing the scope
-offers the whole argument one layer up. Every objection and stress test after
-that is judged against this one claim.
-
-`you is sun` is deliberately not the claim. A sun would need an orbit, and
-these subpoints only earn a light; claiming the sun would assert more than the
-subpoints prove. The objection below goes the other way and denies even the
-light.
-
-```ts
-// Before execution, the compiler rejects unbound names, missing links, and
-// hard contradictions that are clearly unintentional.
-
-// The world: me is a reference, i is my private copy, you is shell, which has
-// to be asserted into before it can be anything.
-
-// semicolon is optional, it allows for multiple statements on one line.
-
-// this example code doesn't exactly prove anything as the starting conditions are not enough to prove any claim really
-
-me is person;
-i is lamp;
-you is shell;
-
-claim(you is light):
-    // 1. Light. `give` moves: the light leaves i and becomes an effect on you.
-    claim(you has light):
-        assert(i has light);
-        i can give light;
-        i give you;
-
-    // 2. Warmth. `grant` copies: i keeps warmth and you also has it.
-    claim(you has warmth):
-        assert(i has warmth);
-        i can grant warmth;
-        i grant you;
-
-    // 3. Roundness. `share` shares one property seen from both sides.
-    claim(you has(shape = round)):
-        assert(i has(shape = round));
-        i can share shape;
-        i share you;
-
-    // 4. Glow. A loop re-derives its body each pass. Three identical proofs
-    // coexist: repetition alone neither accumulates nor conflicts.
-    claim(you has glow):
-        permanent counter is 3;
-        until counter is 0:
-            counter is counter - 1;
-            when i is lamp:
-                assert(i has glow);
-                i can grant glow;
-                i grant you;
-
-    // Each subpoint settled into this scope because a proof promotes to its
-    // nearest enclosing hypothesis. Gates are not hypotheses, so they are
-    // skipped on the way up.
-    //
-    // The subpoints are proven. This line states what they amount to, and the
-    // scope closing is what settles the claim.
-    assert(you is light);
-
-// ---- Objections ----
-
-// First objection: you is only a room, and not a light at all. A hypothesis may
-// assert against the claim. The conflict is judged at the layer that would
-// hold both, so the hypothesis is disproven and its subtree is discarded.
-// Discarded is not disproven: the assertion becomes neither valid nor invalid,
-// and remains as history.
-if you is room:
-    assert(you is not light)
-
-// Second objection, falling from inside: a direct `x` / `not x` pair in one
-// scope is a conflict at that scope's own layer. Same outcome, one layer lower.
-if you is closed:
-    assert(you is bright)
-    assert(you is not bright)
-
-// Disproof climbs only through provability-dependence. An ancestor that needed
-// the objection's existence or execution survives; one asserting `the
-// objection is false` becomes proven. A disproven proof can also be re-proven,
-// and the re-proof may be forced:
-//
-//   if you is room:
-//       when you is not light:
-//           prove(that = you is light)
-//
-// The forcing is fragile only from the outside: a later hypothesis that is not
-// a child of the accepting layer can conflict with the forced claim and
-// collapse the chain.
-
-// ---- Stress tests ----
-
-// Isolation removes participation, not existence. `isolate` is a structural
-// cut, not a verb; the absence of verb edges is the proof, so no
-// `assert(you is isolated)` is needed. The claim is about description, so it
-// survives isolation.
-if i is silent:
-    isolate(you)
-    assert(you has light)     // still describable
-    // i give you                     // rejected: you would be a verb target
-    // you grant me                   // rejected: you would be a verb subject
-
-// Fusion is a soft link, not a merge. i and you keep their identities and
-// their properties become mutual, so heaviness crosses without a carry.
-if i is mirror:
-    fuse(i, you)
-    assert(i is heavy)
-    assert(you is heavy)       // follows from the fusion
-
-// A subpoint that cannot be proven is an error. The error is greedy: inside
-// the hypothesis it takes over instead of travelling beside the proved fact.
-if i is cold:
-    assert(i is lamp)
-    i can give ice;
-    i give you;
-
-// An expected error belongs to the hypothesis and stops there.
-if i is cold:
-    expect error
-    assert(i is lamp)
-    i can give ice; // I don't have ice anymore
-    i give you;
-
-// Retraction withdraws a statement; it does not disprove it. Removing the
-// promoted light from this layer leaves the subproof that produced it intact.
-retract(you has light)
-
-// Optional edges between statements:
-relate(you has warmth, you has glow);
-contradict(you is room, you is light);
-
-// Functions and execution
-
-hypothesis(example):
-    prove();
-
-example();
-
+slot i.current: AC | DC = AC
+input you.presence: present | gone
 ```
 
-## What it covers
+- `given` loads a starting fact. `is` describes something; `has` names a
+  property. Neither is a statement you can execute later.
+- `slot` declares one mutable value in a finite set. `input` declares a
+  read-only observation supplied by the caller. Until supplied, its value is
+  unknown, not false or `gone`. Pass observations to `wec run` with
+  `--input you.presence=present` (one `--input` per observation).
+- A dotted name is a path: `i.current` and `i.vision` are different even though
+  both belong to `i`. Ordinary descriptions such as `i is lamp` are not slots:
+  several descriptions can coexist unless one explicitly negates another.
+- Rules, actions, and initial state declarations belong at the top level and
+  are loaded before the first live statement. `me`, `i`, and `you` are distinct
+  names; writing about `i` does not change `me`.
 
-| Feature | Where |
+## Rules and claims
+
+```world
+rule warmth_of(x):
+    x is lamp and x.current is AC => x has warmth
+
+claim(i has warmth)
+switch i.current from AC to DC
+claim(i.current is DC and i.current is not AC)
+```
+
+A rule is a named, read-only implication. It has one implication line; its
+parameters stand for the first component of a subject path (`x` or `x.current`).
+Each parameter must appear on the left. Left-hand facts are joined with `and`.
+The right-hand side is a fact about the resulting subject, not an assignment to
+a slot or input. Rules can use facts proved by other rules. They only support
+their conclusions while the premises hold in the current world. Switching off
+AC removes this rule's support for warmth, not every other possible support.
+
+`claim(...)` checks a condition where it appears. An unproved claim fails; it
+stops the current run or rehearsal without asserting the opposite or editing
+the world. `when condition:` runs its
+body in the current world only when the condition is proved. Conditions combine
+facts and `can(...)` tests with `and` and `or` (`and` binds more tightly).
+`is not` and `has not` test explicit negation; for a known slot or input, a
+different value also proves `is not`. Missing evidence is not negation.
+
+## Actions
+
+```world
+action purr(actor, listener):
+    requires actor is tabby_cat
+    requires listener.presence is present
+    emit purr_for(actor, listener)
+
+when can(purr(i, you)):
+    purr(i, you)
+```
+
+`requires` lines go before effects. Effects are `switch`, `emit`, transfers, or
+calls to other actions; action definitions cannot depend on themselves.
+`can(...)` checks the same proposed change as an actual call, without committing
+any state changes or events. An action call either commits its whole change or
+fails, including changes made by nested calls. `emit` records an event, not a
+fact. `purr_for(i, you)` is something `i` did; it does not establish that `you`
+enjoyed it.
+
+`switch path from old to new` updates a mutable slot only if its current value
+is `old` and `new` belongs to the slot's domain. The outgoing value can appear
+in the trace but is no longer current. Neither `switch` nor an action can
+overwrite an input.
+
+Built-in transfers name their payload at the point of use:
+
+```world
+when can(i grant you carrying circumference):
+    i grant you carrying circumference
+```
+
+The source must have the named property. If either participant has a declared
+`presence` path, it must be known to be `present`. Other participants are
+available by default. The verbs differ:
+
+| Verb | Effect |
 | --- | --- |
-| Claim with subpoints | `claim(you is light)` |
-| World, `me`, private `i`, shell `you` | opening assertions |
-| Scope closure and promotion | the claim and its four subpoints |
-| Promotion to nearest hypothesis | comment before the closing assertion |
-| Move / copy / share | `give` / `grant` / `share` |
-| Effects as instant proofs | every `give` / `grant` / `share` |
-| Loops, coexistence | subpoint 4 |
-| Conflict and discarded subtree | `if you is room` |
-| Self-contradicting scope | `if you is closed` |
-| Dependency modes, forced re-proof | comment under the objections |
-| Isolation, both sides | `if i is silent` |
-| Fusion | `if i is mirror` |
-| Errors, greedy and expected | the two `if i is cold` blocks |
-| Retraction without disproof | `retract(you has light)` |
-| Statement edges | the commented `relate` / `contradict` lines |
-| Root disproof | closing comment |
-| Static checks | opening comment |
+| `give` | Move a held property. It must be removable from the source; a property the source would still derive cannot be given away. |
+| `grant` | Copy a property as a new independent fact, retaining the source's evidence. |
+| `share` | Let the recipient see the source's property while the source has it, without creating an independent copy. |
 
-## Settled by `grammar.ct`
+A share can become active again if the source regains the property. A transfer
+to oneself still checks presence and possession but makes no change.
 
-- Blocks: a trailing `:` plus indentation. `grammar.ct` records each line's
-  leading whitespace; the AST builder nests by column.
-- Block heads: `if` opens a hypothesis and assumes its condition; `when` is a
-  gate that runs only if its condition is already proven; `until` loops while
-  its condition holds.
-- Statements: `;` separates statements on a line and a trailing `;` is
-  optional. Every file ends with a line break.
-- Comments: `//` to the end of the line, including after a statement.
-- Calls: `name(arg, ...)`, with named arguments `name = value` (so
-  `prove(that = ...)` parses).
-- Claims: `is` / `is not`, `has` / `has(prop = value)`, `can <verb> <object>`,
-  `<verb> <object>`, `and` / `or` (flat, left to right), and a leading `not`.
-  `+` / `-` bind inside a value.
-- Verbs: `give`, `grant`, `share`. Declarations: `permanent`. Directives:
-  `expect error`.
+## Rehearsals and repetition
 
-## Still open
+```world
+suppose i is circle:
+    suppose you.presence is present:
+        i grant you carrying circumference
+        claim(you has circumference)
+```
 
-- How a compound claim relates to its subpoints: an entailment rule, a
-  definition of `light`, or just the closing assertion.
-- How a pending action is named and delivered.
-- How proof and effect labels are written (`#glow` is illustrative only).
-- How a citation declares its dependency mode on the surface.
-- Module boundaries, imports, and the standard vocabulary of verbs.
+`suppose` runs a separate world based on the current one. A slot or input
+premise must name a concrete value with `is`; it replaces the value locally.
+An ordinary fact premise adds local evidence
+and can conflict with existing evidence. The branch keeps its outcomes in its
+own trace, even if it fails. No facts, changes, or events become live at the end
+of the rehearsal. Use `when` instead when the condition needs to hold live.
+
+`repeat 4:` runs a body four times against the same current world (or the same
+rehearsal, if nested there). Changes remain for the next pass. Emitting the
+same event four times records four occurrences, not four proofs of a fact.
+
+## Source layout and scope
+
+- A trailing `:` opens an indented block. Each statement fits on one physical
+  line; `;` can separate statements and is optional at the end of a line.
+  A block header must be the last statement on its line. Files end with a line
+  break.
+- `//` starts a comment. Names use ASCII letters, digits, and underscores and
+  start with a letter or underscore. Keywords are reserved. Values are names or
+  non-negative integers (leading zeroes don't change the value). `repeat` counts
+  range from zero to 2,147,483,647.
+- Action and event arguments are positional. An action parameter can be used
+  in an effect or as the first component of a path. Rules do not call actions.
+- The old `assert`, `if`, claim blocks, implicit carry, and `permanent` syntax
+  are not part of this grammar. Proof labels, forcing and retracting proofs,
+  delayed delivery, and implicit promotion between worlds remain design
+  questions, not hidden behavior of the new constructs.

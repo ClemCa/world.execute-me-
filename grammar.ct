@@ -13,10 +13,8 @@
 # Specs
 $spacing: horizontal
 $comment:simple: //
-$comment_begin:simple: /*
-$comment_end:simple: */
-$word: [a-zA-Z_][a-zA-Z0-9_]*
-$number: [0-9]+
+$word: (?!(?:action|and|can|carrying|claim|emit|from|give|given|grant|has|input|is|not|or|repeat|requires|rule|share|slot|suppose|switch|to|when)(?![a-zA-Z0-9_]))[a-zA-Z_][a-zA-Z0-9_]*
+$number: [0-9]+(?![a-zA-Z0-9_])
 $indent: [ \t]+
 $eol: [ \t]*;?[ \t]*[\r\n]+
 
@@ -25,6 +23,32 @@ $rparen:simple: )
 $comma:simple: ,
 $semi:simple: ;
 $colon:simple: :
+
+# Keywords must end at a token boundary: e.g. `is notable` is not `is not able`.
+$kw_action: action(?![a-zA-Z0-9_])
+$kw_and: and(?![a-zA-Z0-9_])
+$kw_can: can(?![a-zA-Z0-9_])
+$kw_carrying: carrying(?![a-zA-Z0-9_])
+$kw_claim: claim(?![a-zA-Z0-9_])
+$kw_emit: emit(?![a-zA-Z0-9_])
+$kw_from: from(?![a-zA-Z0-9_])
+$kw_give: give(?![a-zA-Z0-9_])
+$kw_given: given(?![a-zA-Z0-9_])
+$kw_grant: grant(?![a-zA-Z0-9_])
+$kw_has: has(?![a-zA-Z0-9_])
+$kw_input: input(?![a-zA-Z0-9_])
+$kw_is: is(?![a-zA-Z0-9_])
+$kw_not: not(?![a-zA-Z0-9_])
+$kw_or: or(?![a-zA-Z0-9_])
+$kw_repeat: repeat(?![a-zA-Z0-9_])
+$kw_requires: requires(?![a-zA-Z0-9_])
+$kw_rule: rule(?![a-zA-Z0-9_])
+$kw_share: share(?![a-zA-Z0-9_])
+$kw_slot: slot(?![a-zA-Z0-9_])
+$kw_suppose: suppose(?![a-zA-Z0-9_])
+$kw_switch: switch(?![a-zA-Z0-9_])
+$kw_to: to(?![a-zA-Z0-9_])
+$kw_when: when(?![a-zA-Z0-9_])
 
 # Program: one or more lines. The `$explicit:` group turns off implicit
 # whitespace skipping so `$[indent]` sees the spaces at the start of a line
@@ -37,47 +61,54 @@ $colon:simple: :
 
 @line_body: @statement ($[semi] @statement)*
 
-@statement: [@header | @call | @declaration | @expect_stmt | @claim]
+@statement: [@header | @given_stmt | @slot_stmt | @input_stmt | @rule_line | @requires_stmt | @claim_stmt | @switch_stmt | @emit_stmt | @transfer | @invoke]
 
-# Headers: a statement that opens an indented block
-@header: [@keyword_header | @call_header]
-@call_header: @call $[colon]
-@keyword_header: @header_kw @claim $[colon]
-@header_kw: [when | if | until]
+# Block heads. Placement of statements inside a block is checked after parsing.
+@header: [@rule_header | @action_header | @when_header | @suppose_header | @repeat_header]
+@rule_header: $[kw_rule] @signature $[colon]
+@action_header: $[kw_action] @signature $[colon]
+@when_header: $[kw_when] @condition $[colon]
+@suppose_header: $[kw_suppose] @fact $[colon]
+@repeat_header: $[kw_repeat] @number $[colon]
+@signature: @word $[lparen] (@parameters)? $[rparen]
+@parameters: @word ($[comma] @word)*
 
-# Calls: `claim(...)`, `assert(...)`, `prove(...)`, `example()`, `give(you)`,
-# `isolate(x)`, `fuse(a, b)`, `retract(claim)`, `relate(a, b)`, ...
-@call: @callable $[lparen] (@args)? $[rparen]
-@callable: @path
-@args: @arg ($[comma] @arg)*
-@arg: [@named_arg | @claim | @expression]
-@named_arg: @word = @arg_value
-@arg_value: [@claim | @expression]
+# Data, entailment, and checks
+@given_stmt: $[kw_given] @fact
+@slot_stmt: $[kw_slot] @path $[colon] @domain = @value
+@input_stmt: $[kw_input] @path $[colon] @domain
+@domain: @value (| @value)*
+@rule_line: @fact_list => @fact
+@fact_list: @fact ($[kw_and] @fact)*
+@requires_stmt: $[kw_requires] @condition
+@claim_stmt: $[kw_claim] $[lparen] @condition $[rparen]
 
-# Declarations and directives
-@declaration: permanent @path is @expression
-@expect_stmt: expect error
+@condition: @conjunction ($[kw_or] @conjunction)*
+@conjunction: @test ($[kw_and] @test)*
+@test: [@can_test | @fact]
+@can_test: $[kw_can] $[lparen] @action_term $[rparen]
+@fact: @path @predicate
+@predicate: [@is_not_clause | @has_not_clause | @is_clause | @has_clause]
+@is_not_clause: $[kw_is] $[kw_not] @value
+@has_not_clause: $[kw_has] $[kw_not] @word
+@is_clause: $[kw_is] @value
+@has_clause: $[kw_has] @word
 
-# Claims: `not` negates a whole claim; `is not` negates a description
-@claim: (not)? @simple_claim (@logic @simple_claim)*
-@logic: [and | or]
-@simple_claim: @subject @predicate
+# Effects and action calls
+@switch_stmt: $[kw_switch] @path $[kw_from] @value $[kw_to] @value
+@emit_stmt: $[kw_emit] @invoke
+@action_term: [@transfer | @invoke]
+@transfer: @word @verb @word $[kw_carrying] @word
+# Name each alternative so ClemToken retains the selected branch in the tree.
+@verb: [@give_verb | @grant_verb | @share_verb]
+@give_verb: $[kw_give]
+@grant_verb: $[kw_grant]
+@share_verb: $[kw_share]
+@invoke: @word $[lparen] (@arguments)? $[rparen]
+@arguments: @value ($[comma] @value)*
 
-@subject: @path
-@predicate: [@is_clause | @has_clause | @can_clause | @action_clause]
-
-@is_clause: is (not)? @expression
-@has_clause: has [@property_group | @value]
-@property_group: $[lparen] [@property | @value] $[rparen]
-@property: @word = @value
-@can_clause: can @verb @value
-@action_clause: @verb @value
-@verb: [give | grant | share]
-
-# Values
-@expression: @term ([+ | -] @term)*
-@term: @value
-@value: [@number | @path]
+# Values and paths
+@value: [@number | @word]
 @path: @word (. @word)*
 @word: $[word]
 @number: $[number]

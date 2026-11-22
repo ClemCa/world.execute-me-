@@ -1,6 +1,6 @@
 # world.execute(me); for VS Code
 
-Language support for the `world.execute(me);` language drafted in
+Language support for the `world.execute(me);` language described in
 [`../syntax.md`](../syntax.md) and executed by [`../compiler`](../compiler).
 
 The language has a fixed grammar, so highlighting is declarative: a TextMate
@@ -11,17 +11,17 @@ express — the outline, folding, and commands that call `wec`.
 
 | Feature | Details |
 | --- | --- |
-| Highlighting | Line and block comments, block keywords, predicates, verbs, built-in calls, numbers, and punctuation. |
-| Snippets | `claim`, `if`, `when`, `until`, `permanent`, `assert`, the three verbs, `fuse`, `isolate`, `retract`, `relate`, `contradict`, and `hypothesis`. |
-| Outline | Claims, hypotheses, gates, loops, call blocks, and permanents, nested by indentation. |
+| Highlighting | Line comments, declarations, block keywords, predicates, transfers, calls, numbers, and punctuation. |
+| Snippets | `given`, `slot`, `input`, `rule`, `action`, `claim`, `when`, `suppose`, `repeat`, `switch`, and the three transfers. |
+| Outline | Rules, actions, gates, rehearsals, repetitions, slots, and inputs. |
 | Folding | Every indented block. |
 | Check | Saves the file and runs `wec check`; `path:line:column:` lines become editor diagnostics. |
 | Run | Saves the file and runs `wec run`, with the verdict in the output channel. |
 
 ## Colours
 
-`is`, `has`, and `can` share the `keyword.operator.predicate.world` scope and
-default to teal (`#4EC9B0`). They are the connective tissue of a claim, so they
+`is` and `has` share the `keyword.operator.predicate.world` scope and default
+to teal (`#4EC9B0`). They are the connective tissue of a fact, so they
 sit apart from the control keywords and the three verbs. Override the scope with
 `editor.tokenColorCustomizations` if you want a different predicate colour.
 
@@ -56,6 +56,8 @@ compiler/bin/Debug/net10.0/wec.exe
 Set `world.compilerPath` to point at a specific binary. The extension resolves
 the 8.3 short path on Windows before launching, because CoreCLR rejects an
 application path containing `;` and this repository's folder name ends with one.
+The editor Run command leaves observations unknown. Use
+[`wec run --input`](../compiler/README.md) to supply them.
 
 ## Layout
 
