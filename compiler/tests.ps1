@@ -19,6 +19,7 @@ function Write-Program([string]$source) {
 function Invoke-Wec([int]$exit, [string[]]$arguments) {
     # Windows PowerShell turns redirected native stderr into error records.
     $ErrorActionPreference = 'Continue'
+    if ($arguments[0] -eq 'run') { $arguments += '--no-prompt' }
     $stdout = & $exe @arguments 2> $stderr
     if ($LASTEXITCODE -ne $exit) {
         $errorText = Get-Content -LiteralPath $stderr -Raw

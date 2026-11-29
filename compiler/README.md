@@ -14,7 +14,8 @@ dotnet build compiler\WorldCompiler.csproj -c Release
 .\compiler\run.ps1 run --detailed-full --trace --input you.presence=present sample.world
 ```
 
-Change the observation to `you.presence=gone`, or omit it. The rehearsal
+Change the observation to `you.presence=gone`, or replace `--input ...` with
+`--no-prompt` to leave it unknown. The rehearsal
 assumes the listener is present and delivers the light in all three runs.
 Only `present` lets the live action deliver the light. `check` proves the
 sample's theorem that delivery implies receipt for any sender and listener.
@@ -28,10 +29,22 @@ where a delivery actually occurs.
 | `check <file>` | Checks declarations, scopes, cell values, calls, and theorem goals without running the program. |
 | `run <file>` | Checks the program and executes it against its starting evidence. Prints the live verdict and any separate recovery verdict. |
 | `run --input path=value <file>` | Supplies a declared observation; repeat for additional inputs. |
+| `run --no-prompt <file>` | Runs without asking for missing observations. |
 | `run --detailed <file>` | JSON: verdict, state, facts, relationships, events, and any recovery. An unassigned slot or omitted input appears as `null`. |
 | `run --detailed-full <file>` | Detailed JSON plus separate results for rehearsals, including failed ones. |
 | `run --trace <file>` | Writes an execution trace and evidence for checks to stderr. |
 | `ast <file>` | Prints the parsed program for debugging. |
+
+### Interactive inputs
+
+With terminal input, `run` asks for each declared observation missing from
+`--input` before execution. It lists the allowed values and retries after an
+invalid answer. Press Enter on an empty line to skip an observation. End of
+input leaves all remaining observations unknown. Prompts go to stderr.
+
+With redirected stdin or `--no-prompt`, `run` leaves missing observations
+unknown. In either mode, an invalid explicit `--input` value exits with
+a usage error.
 
 ## Read the verdict
 
@@ -43,7 +56,7 @@ Invalid input options are usage errors (exit 2).
 
 In `main.world`, the live timeline ends `unproven` even though its recovery
 succeeds. To follow the Bridge and Outro, run
-`.\compiler\run.ps1 run --detailed main.world` and inspect `recovery.events`.
+`.\compiler\run.ps1 run --no-prompt --detailed main.world` and inspect `recovery.events`.
 
 ## Check a theorem
 

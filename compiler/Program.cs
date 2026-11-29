@@ -9,7 +9,7 @@ internal static class Program
 {
     private const string Name = "wec";
     private const string Version = "0.1.0";
-    private const string RunUsage = "wec run [--input path=value] [--detailed | --detailed-full] [--trace] <file>";
+    private const string RunUsage = "wec run [--input path=value] [--no-prompt] [--detailed | --detailed-full] [--trace] <file>";
 
     private static int Main(string[] args)
     {
@@ -110,6 +110,7 @@ internal static class Program
         var detailed = false;
         var detailedFull = false;
         var trace = false;
+        var noPrompt = false;
         List<string> inputArgs = [];
         string? path = null;
 
@@ -119,6 +120,9 @@ internal static class Program
             {
                 case "--input" when index + 1 < args.Length:
                     inputArgs.Add(args[++index]);
+                    break;
+                case "--no-prompt":
+                    noPrompt = true;
                     break;
                 case "--detailed":
                     detailed = true;
@@ -174,6 +178,10 @@ internal static class Program
         {
             return 2;
         }
+        if (!noPrompt && !Console.IsInputRedirected)
+        {
+            PromptForMissingInputs(checkedModule, inputs);
+        }
 
         var evaluator = new Evaluator(checkedModule, trace);
         var result = evaluator.Evaluate(inputs);
@@ -223,19 +231,14 @@ internal static class Program
                 return false;
             }
             var path = argument[..equals];
-            var value = argument[(equals + 1)..];
             if (!module.Cells.TryGetValue(path, out var cell) || !cell.IsInput)
             {
                 Console.Error.WriteLine($"'{path}' is not a declared input");
                 return false;
             }
-            if (value.All(char.IsAsciiDigit))
+            var value = ValidateInput(cell, argument[(equals + 1)..]);
+            if (value is null)
             {
-                value = Names.Number(value);
-            }
-            if (!cell.Domain.Contains(value))
-            {
-                Console.Error.WriteLine($"'{value}' is outside the domain of '{path}' ({string.Join(" | ", cell.Domain)})");
                 return false;
             }
             if (!inputs.TryAdd(path, value))
@@ -245,6 +248,49 @@ internal static class Program
             }
         }
         return true;
+    }
+
+    private static void PromptForMissingInputs(CheckedModule module, Dictionary<string, string> inputs)
+    {
+        foreach (var cell in module.Cells.Values)
+        {
+            if (!cell.IsInput || inputs.ContainsKey(cell.Path))
+            {
+                continue;
+            }
+            while (true)
+            {
+                Console.Error.Write($"{cell.Path} ({string.Join(" | ", cell.Domain)}; Enter to skip): ");
+                var line = Console.ReadLine();
+                if (line is null)
+                {
+                    Console.Error.WriteLine();
+                    return;
+                }
+                var answer = line.Trim();
+                if (answer.Length == 0)
+                {
+                    break;
+                }
+                var value = ValidateInput(cell, answer);
+                if (value is not null)
+                {
+                    inputs.Add(cell.Path, value);
+                    break;
+                }
+            }
+        }
+    }
+
+    private static string? ValidateInput(CellStmt cell, string answer)
+    {
+        var value = answer.All(char.IsAsciiDigit) ? Names.Number(answer) : answer;
+        if (cell.Domain.Contains(value))
+        {
+            return value;
+        }
+        Console.Error.WriteLine($"'{value}' is outside the domain of '{cell.Path}' ({string.Join(" | ", cell.Domain)})");
+        return null;
     }
 
     private static string VerdictText(Execution scope) => scope.Verdict.ToString().ToLowerInvariant();
@@ -308,6 +354,7 @@ internal static class Program
         Console.WriteLine("`ast` prints the parsed module for debugging.");
         Console.WriteLine("`run` executes the program.");
         Console.WriteLine("  --input         supply one input as path=value (repeatable)");
+        Console.WriteLine("  --no-prompt     leave missing inputs unknown even in a terminal");
         Console.WriteLine("  --detailed      verdict, current state, facts, and live events as JSON");
         Console.WriteLine("  --detailed-full also includes rehearsal outcomes and local events");
         Console.WriteLine("  --trace         execution trace to stderr");

@@ -1,5 +1,5 @@
 // A lamp can give you its light, but it cannot make you be here.
-// Try --input you.presence=present, --input you.presence=gone, or neither.
+// Try --input you.presence=present, --input you.presence=gone, or --no-prompt.
 
 world lamp_and_listener:
     entity i:

@@ -53,9 +53,11 @@ input you.presence: present | gone
   `is F` or `is not F`. If the domain explicitly includes `unknown`, it is
   an ordinary value.
 - `input` declares a read-only observation supplied by the caller. An omitted
-  input provides no evidence about its value. Use `--input you.presence=present`
-  with `wec run` to supply it. Detailed output represents both an omitted input
-  and an unassigned slot as `null`.
+  input provides no evidence about its value. Supply it with
+  `--input you.presence=present` or answer the
+  [terminal prompt](compiler/README.md#interactive-inputs). In either case the
+  value must be in the declared domain. Detailed output represents both an
+  omitted input and an unassigned slot as `null`.
 - A dotted name is a path: `i.current` and `i.vision` are different even though
   both belong to `i`. Ordinary descriptions such as `i is lamp` can coexist
   with other descriptions of `i` unless one explicitly negates another.
@@ -316,8 +318,10 @@ the checker reports “termination not proved.”
   break.
 - `//` starts a comment. Names use ASCII letters, digits, and underscores and
   start with a letter or underscore. Keywords are reserved. Values are names or
-  non-negative integers (leading zeroes don't change the value). `repeat` counts
-  range from zero to 2,147,483,647.
+  non-negative integer literals (leading zeroes don't change the value).
+  There are no arithmetic expressions or numeric comparisons other than
+  equality and inequality. `repeat` takes a literal count from zero to
+  2,147,483,647.
 - Action and event arguments are positional. An action parameter can be used
   in an effect or as the first component of a path. Names such as `me`, `i`,
   and `you` are distinct.
