@@ -45,6 +45,44 @@ The gift happens only inside `suppose`, so `i` still has the light afterward. To
 
 `give` moves a property. `grant` copies it. With `share`, the recipient has the property only while the source holds it. If either participant declares `presence`, it must be `present` for the transfer to succeed.
 
+## Lists and sets
+
+```text
+slot currents: list<AC | DC> = [AC, DC, AC]
+slot modes: set<AC | DC> = {DC, AC, DC}
+claim(length(currents) == 3 and length(modes) == 2)
+claim(all(current in currents: current in modes))
+for current in currents:
+    emit measured(current)
+```
+
+A list keeps its order and duplicates. A set visits each distinct value once,
+in a deterministic order. `for` uses the items present when the loop starts.
+`all` and `any` check conditions without committing effects. An empty collection
+satisfies `all` but not `any`; an unknown collection proves neither.
+
+`slot steps: list<int> = 0..10` starts the list at `0` and stops before `10`.
+
+Both `list<has fire>` and `set<has fire>` require evidence that each member has
+fire. If an effect would invalidate that evidence, it raises
+`list_invalidated()`. An action can remove a member and put out its fire together.
+
+## Named records
+
+```text
+record Reading:
+    amps: int
+    mode: AC | DC
+
+slot readings: set<record Reading> = {Reading{amps: 12, mode: AC}}
+claim(any(reading in readings: reading.amps > 10 and reading.mode is AC))
+```
+
+Fields can hold scalars, other records, lists, sets, or subjects that must
+satisfy an evidence type. Read fields with dot notation. Use `set` to replace
+a record slot as a whole. An effect that breaks an evidence field in a record
+slot raises `record_invalidated()`.
+
 ## Check a general property
 
 ```text

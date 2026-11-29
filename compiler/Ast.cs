@@ -14,6 +14,8 @@ public sealed record TupleStmt(Source At, Call Tuple) : Stmt(At);
 public sealed record ChangeTupleStmt(Source At, Call Tuple, bool Add) : Stmt(At);
 public sealed record TupleRuleStmt(Source At, Call[] Premises, Call Conclusion, string? Witness) : Stmt(At);
 public sealed record EntityStmt(Source At, string Name, List<Stmt> Body) : Stmt(At);
+public sealed record RecordStmt(Source At, string Name, List<Stmt> Body) : Stmt(At);
+public sealed record RecordFieldStmt(Source At, string Name, ItemType Type) : Stmt(At);
 public sealed record EntityFactStmt(Source At, Fact Fact) : Stmt(At);
 public sealed record TheoremStmt(Source At, Signature Signature, List<Stmt> Body) : Stmt(At);
 public sealed record ProveStmt(Source At, Call Goal, string? Witness) : Stmt(At);
@@ -21,9 +23,10 @@ public sealed record CasesStmt(Source At, string Parameter, string[] Domain) : S
 public sealed record GivenStmt(Source At, Fact Fact) : Stmt(At);
 public enum NumericKind { None, Integer, Float }
 
-public sealed record CellStmt(Source At, string Path, string[] Domain, string? Initial, NumericKind Numeric) : Stmt(At)
+public sealed record CellStmt(Source At, string Path, string[] Domain, string? Initial, NumericKind Numeric,
+    ItemType? DataType = null, ItemValue? InitialData = null) : Stmt(At)
 {
-    public bool IsInput => Initial is null;
+    public bool IsInput => DataType is null && Initial is null;
     public bool StartsUnknown => Initial == "unknown" && !Domain.Contains("unknown");
     public string DomainLabel => Numeric switch
     {
@@ -43,8 +46,10 @@ public sealed record ClaimStmt(Source At, Condition Condition) : Stmt(At);
 public sealed record WhenStmt(Source At, Condition Condition, List<Stmt> Body) : Stmt(At);
 public sealed record SupposeStmt(Source At, Fact Premise, List<Stmt> Body) : Stmt(At);
 public sealed record RepeatStmt(Source At, int Count, List<Stmt> Body) : Stmt(At);
+public sealed record ForStmt(Source At, string Variable, string Path, List<Stmt> Body) : Stmt(At);
 public sealed record SwitchStmt(Source At, string Path, string From, string To) : Stmt(At);
 public sealed record SetStmt(Source At, string Path, NumericExpression Value) : Stmt(At);
+public sealed record SetDataStmt(Source At, string Path, ItemValue Value) : Stmt(At);
 public sealed record EmitStmt(Source At, Call Event) : Stmt(At);
 public sealed record RaiseStmt(Source At, Call Reason, Condition? Guard) : Stmt(At);
 public sealed record RecoverStmt(Source At, Call Reason, List<Stmt> Body) : Stmt(At);
@@ -72,6 +77,14 @@ public sealed record Condition(Test[][] Alternatives)
 }
 
 public abstract record Test;
+public sealed record QuantifiedTest(bool All, string Variable, string Path, Condition Body) : Test
+{
+    public override string ToString() => $"{(All ? "all" : "any")}({Variable} in {Path}: {Body})";
+}
+public sealed record MembershipTest(ItemValue Item, string Path) : Test
+{
+    public override string ToString() => $"{Item} in {Path}";
+}
 public sealed record ComparisonTest(NumericExpression Left, string Operator, NumericExpression Right,
     NumericExpression? Tolerance = null) : Test
 {
@@ -80,6 +93,10 @@ public sealed record ComparisonTest(NumericExpression Left, string Operator, Num
 }
 
 public abstract record NumericExpression;
+public sealed record ListLength(string Path) : NumericExpression
+{
+    public override string ToString() => $"length({Path})";
+}
 public sealed record NumericLiteral(string Value) : NumericExpression
 {
     public override string ToString() => Value;
@@ -142,9 +159,11 @@ internal static class Names
         return Resolve(head, bindings) + path[head.Length..];
     }
 
-    // Source values are already checked by the grammar; a value substituted
-    // into a name position must not be a number.
-    public static bool IsName(string value) => value[0] != '-' && !char.IsAsciiDigit(value[0]);
+    public static bool IsName(string value) =>
+        value.Length > 0 && (char.IsAsciiLetter(value[0]) || value[0] == '_');
+
+    public static bool IsIdentifier(string value) => IsName(value)
+        && value.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
 
     public static bool IsInteger(string value)
     {

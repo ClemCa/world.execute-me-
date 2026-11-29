@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Numerics;
+
 namespace WorldExecuteMe.Compiler;
 
 public static class AstBuilder
@@ -64,12 +67,14 @@ public static class AstBuilder
         "rule_header" => new RuleStmt(at, BuildSignature(Need(node, "signature")), body),
         "world_header" => new WorldStmt(at, Need(node, "word").Value, body),
         "entity_header" => new EntityStmt(at, Need(node, "word").Value, body),
+        "record_header" => new RecordStmt(at, Need(node, "word").Value, body),
         "theorem_header" => new TheoremStmt(at, BuildSignature(Need(node, "signature")), body),
         "recover_header" => new RecoverStmt(at, BuildCall(Need(node, "invoke")), body),
         "action_header" => new ActionStmt(at, BuildSignature(Need(node, "signature")), body),
         "when_header" => new WhenStmt(at, BuildCondition(Need(node, "condition")), body),
         "suppose_header" => new SupposeStmt(at, BuildFact(Need(node, "fact")), body),
         "repeat_header" => new RepeatStmt(at, BuildRepeat(Need(node, "count")), body),
+        "for_header" => new ForStmt(at, Need(node, "word").Value, BuildPath(Need(node, "path")), body),
         _ => throw new InvalidOperationException($"unexpected block '{node.Name}'"),
     };
 
@@ -85,12 +90,17 @@ public static class AstBuilder
         "tuple_rule" => new TupleRuleStmt(at, Need(node, "tuple_list").FindAll("invoke").Select(BuildCall).ToArray(),
             BuildCall(node.Child("invoke") ?? throw Missing(node, "conclusion")), node.Find("existential")?.Find("word")?.Value),
         "slot_stmt" or "input_stmt" => BuildCell(node, at),
+        "data_slot" => new CellStmt(at, BuildPath(Need(node, "path")), [], null, NumericKind.None,
+            BuildType(Need(node, "data_type")),
+            node.Child("data_literal") is { } literal ? BuildItem(literal) : null),
+        "record_field" => new RecordFieldStmt(at, Need(node, "word").Value, BuildType(Need(node, "item_type"))),
         "rule_line" => new ImplicationStmt(at, Need(node, "fact_list").FindAll("fact").Select(BuildFact).ToArray(),
             BuildFact(node.Child("fact") ?? throw Missing(node, "conclusion"))),
         "requires_stmt" => new RequiresStmt(at, BuildCondition(Need(node, "condition"))),
         "claim_stmt" => new ClaimStmt(at, BuildCondition(Need(node, "condition"))),
         "switch_stmt" => BuildSwitch(node, at),
         "set_stmt" => new SetStmt(at, BuildPath(Need(node, "path")), BuildMath(Need(node, "math"))),
+        "set_data" => new SetDataStmt(at, BuildPath(Need(node, "path")), BuildItem(Need(node, "data_literal"))),
         "raise_stmt" => new RaiseStmt(at, BuildCall(Need(node, "invoke")),
             node.Find("condition") is { } guard ? BuildCondition(guard) : null),
         "emit_stmt" => new EmitStmt(at, BuildCall(Need(node, "invoke"))),
@@ -100,6 +110,43 @@ public static class AstBuilder
 
     private static string[] BuildDomain(SyntaxNode node) =>
         Need(node, "domain").FindAll("value").Select(BuildValue).ToArray();
+
+    private static ItemType BuildType(SyntaxNode node) => node.Name switch
+    {
+        "item_type" or "data_type" or "collection_type" => BuildType(node.Children.Single()),
+        "list_type" or "set_type" => new ListType(BuildType(Need(node, "item_type")), node.Name == "set_type"),
+        "record_type" => new RecordItemType(Need(node, "word").Value),
+        "evidence_type" when node.Find("is_clause") is { } test =>
+            new EvidenceItemType(Relation.Is, BuildValue(Need(test, "value"))),
+        "evidence_type" => new EvidenceItemType(Relation.Has, Need(node, "word").Value),
+        "domain" => new ScalarItemType(node.FindAll("value").Select(BuildValue).ToArray()),
+        _ => throw new InvalidOperationException($"unexpected item type '{node.Name}'"),
+    };
+
+    private static ItemValue BuildItem(SyntaxNode node) => node.Name switch
+    {
+        "item" or "data_literal" => BuildItem(node.Children.Single()),
+        "range_literal" => BuildRange(Need(node, "integer_range").Value),
+        "list_literal" or "set_literal" => new ListValue([.. node.FindAll("item").Select(BuildItem)], node.Name == "set_literal"),
+        "record_literal" => new RecordValue(Need(node, "word").Value, [.. node.FindAll("field_value").Select(field =>
+                KeyValuePair.Create(Need(field, "word").Value, BuildItem(Need(field, "item"))))]),
+        "item_atom" => new AtomItem(node.Find("number") is { } number ? Names.Number(number.Value)
+            : string.Join(".", Need(node, "item_path").Value.Split('.', StringSplitOptions.TrimEntries))),
+        _ => throw new InvalidOperationException($"unexpected item '{node.Name}'"),
+    };
+
+    private static ListValue BuildRange(string text)
+    {
+        const int maxItems = 100_000;
+        var separator = text.IndexOf("..", StringComparison.Ordinal);
+        var start = BigInteger.Parse(text.AsSpan(0, separator), CultureInfo.InvariantCulture);
+        var end = BigInteger.Parse(text.AsSpan(separator + 2), CultureInfo.InvariantCulture);
+        var count = BigInteger.Max(0, end - start);
+        if (count > maxItems)
+            throw new InvalidOperationException($"a range literal can contain at most {maxItems} items");
+        return new ListValue([.. Enumerable.Range(0, (int)count)
+            .Select(offset => new AtomItem((start + offset).ToString(CultureInfo.InvariantCulture)))], false);
+    }
 
     private static CellStmt BuildCell(SyntaxNode node, Source at)
     {
@@ -152,8 +199,18 @@ public static class AstBuilder
         "raised_test" => new RaisedTest(BuildCall(Need(node, "invoke"))),
         "invoke" => new TupleTest(BuildCall(Need(node, "invoke"))),
         "compare" or "tolerant_compare" => BuildComparison(node.Children.Single()),
+        "membership" => BuildMembership(node.Children.Single()),
+        "quantified" => BuildQuantified(node.Children.Single()),
         _ => new FactTest(BuildFact(Need(node, "fact"))),
     };
+
+    private static MembershipTest BuildMembership(SyntaxNode node) =>
+        new(BuildItem(Need(node, "item").Children.Single()),
+            BuildPath(node.Child("path") ?? throw Missing(node, "path")));
+
+    private static QuantifiedTest BuildQuantified(SyntaxNode node) =>
+        new(Need(node, "quantifier").Value == "all", Need(node, "word").Value,
+            BuildPath(Need(node, "path")), BuildCondition(Need(node, "condition")));
 
     private static ComparisonTest BuildComparison(SyntaxNode node)
     {
@@ -177,6 +234,7 @@ public static class AstBuilder
     private static NumericExpression BuildMathAtom(SyntaxNode node)
     {
         if (node.Find("math") is { } nested) return BuildMath(nested);
+        if (node.Find("length") is { } length) return new ListLength(BuildPath(Need(length, "path")));
         if (node.Find("number") is { } number) return new NumericLiteral(Names.Number(number.Value));
         return new NumericReference(BuildPath(Need(node, "path")));
     }

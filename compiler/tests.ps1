@@ -70,6 +70,140 @@ try {
     [void](Invoke-Wec 2 @('run', $samplePath, '--input', 'you.presence=present', '--input', 'you.presence=gone'))
 
     Write-Program @'
+slot torch.state: lit | out = lit
+rule flame(x):
+    x.state is lit => x has fire
+slot fires: list<has fire> = [torch, torch]
+slot currents: list<list<AC | DC>> = [[AC, DC], []]
+slot samples: list<int> = unknown
+claim(length(fires) == 2 and length(currents) == 2)
+set samples = [-1, 2]
+
+action snuff():
+    switch torch.state from lit to out
+    emit snuffed()
+
+action clear():
+    snuff()
+    set fires = []
+
+suppose torch.state is out:
+    emit leaked()
+    recover list_invalidated():
+        claim(raised(list_invalidated()) and length(fires) == 2)
+
+suppose trial is underway:
+    snuff()
+    recover list_invalidated():
+        claim(torch.state is lit)
+
+claim(can(clear()) and length(fires) == 2)
+when can(snuff()):
+    emit leaked()
+clear()
+claim(length(fires) == 0 and length(samples) == 2)
+'@
+    $lists = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    foreach ($branch in $lists.rehearsals) {
+        Assert-World ($branch.verdict -eq 'unproven' -and $branch.recovery.verdict -eq 'true') 'List invalidation must raise a recoverable exception in its own timeline.'
+        Assert-World ($branch.state.'torch.state' -eq 'lit' -and @($branch.events).Count -eq 0) 'List invalidation leaked a change or event.'
+    }
+    Assert-World ($lists.state.currents[0][1] -eq 'DC' -and @($lists.state.currents[1]).Count -eq 0) 'Nested lists lost their shape in JSON.'
+    Assert-World (@($lists.events).Count -eq 1 -and $lists.events[0].name -eq 'snuffed') 'List probes leaked events or rejected an atomic update.'
+
+    Write-Program @'
+given campfire is fire
+slot fires: list<is fire> = [campfire]
+set fires = [torch]
+recover list_invalidated():
+    claim(raised(list_invalidated()) and length(fires) == 1)
+'@
+    $admission = Invoke-Wec 1 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World ($admission.verdict -eq 'unproven' -and $admission.recovery.verdict -eq 'true') 'Missing evidence did not reject a list assignment.'
+    Assert-World ($admission.state.fires[0] -eq 'campfire') 'A rejected assignment replaced the previous list.'
+
+    Write-Program @'
+slot numbers: list<int> = [3, 1, 3]
+slot total: int = 0
+slot empty: set<int> = {}
+slot pending: set<int> = unknown
+slot nested: set<list<int>> = {[2, 1], [1, 2], [2, 1]}
+slot copied: set<list<int>> = {}
+slot unordered: set<set<int>> = {{2, 1}, {1, 2}}
+claim(length(nested) == 2 and [2, 1] in nested and length(unordered) == 1 and {2, 1} in unordered)
+claim(all(row in nested: length(row) == 2 and any(n in row: n == 1)))
+claim(all(n in empty: n > 0) and any(n in numbers: n == 3) and 3 in numbers)
+when any(n in empty: n > 0) or all(n in pending: n > 0) or any(n in pending: n > 0) or 1 in pending:
+    emit leaked()
+for n in numbers:
+    emit visited(n)
+    set total = total + n
+    set numbers = []
+claim(total == 7 and length(numbers) == 0)
+
+action copy(row):
+    set copied = {row}
+    for value in row:
+        emit copied_value(value)
+
+action copy_rows():
+    for row in nested:
+        copy(row)
+        when row in copied:
+            emit copied_row()
+    for item in empty:
+        emit leaked()
+
+claim(can(copy_rows()) and length(copied) == 0)
+copy_rows()
+claim([2, 1] in copied)
+suppose trial is underway:
+    for item in pending:
+        emit leaked()
+'@
+    $collections = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ((($collections.events | Where-Object name -eq 'visited').arguments -join ',') -eq '3,1,3') 'List enumeration did not use its entry value.'
+    Assert-World ((($collections.events | Where-Object name -eq 'copied_value').arguments -join ',') -eq '1,2,2,1') 'Sets did not enumerate nested values deterministically.'
+    Assert-World (@($collections.events | Where-Object name -eq 'copied_row').Count -eq 2) 'The action loop or nested membership test failed.'
+    Assert-World (@($collections.events | Where-Object name -eq 'leaked').Count -eq 0) 'An unknown or empty collection proved the wrong condition.'
+    Assert-World ($collections.rehearsals[0].verdict -eq 'unproven' -and @($collections.rehearsals[0].events).Count -eq 0) 'Enumerating an unknown collection must be unproven.'
+
+    Write-Program @'
+slot torch.state: lit | out = lit
+rule flame(x):
+    x.state is lit => x has fire
+slot fires: set<has fire> = {torch, torch}
+claim(length(fires) == 1 and all(source in fires: source has fire))
+action snuff_all():
+    for source in fires:
+        switch source.state from lit to out
+        emit snuffed(source)
+suppose trial is underway:
+    snuff_all()
+    recover list_invalidated():
+        claim(torch in fires and torch.state is lit)
+when can(snuff_all()):
+    emit leaked()
+set fires = {}
+claim(length(fires) == 0)
+'@
+    $sets = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World (@($sets.events).Count -eq 0 -and @($sets.rehearsals[0].events).Count -eq 0) 'Set invalidation leaked action effects.'
+    Assert-World ($sets.rehearsals[0].verdict -eq 'unproven' -and $sets.rehearsals[0].recovery.verdict -eq 'true') 'Set invalidation must use the existing recovery mechanism.'
+
+    Write-Program @'
+relation ticket(id)
+given ticket(1)
+slot items: set<int> = {1}
+action recurse():
+    requires all(item in items: can(recurse()))
+    remove ticket(1)
+    recurse()
+recurse()
+'@
+    [void](Invoke-Wec 1 @('check', $file))
+
+    Write-Program @'
 given i has light
 given you has not warmth
 slot i.current: AC | DC = AC
@@ -404,6 +538,142 @@ when -1e308 == 1e308 +- 1e308 or 1 == 1.25 +- 0.24999999999999997 or 1.0 ~= 1.00
     Assert-World (@($result.events).Count -eq 0) 'Approximate equality used an invalid or insufficient tolerance.'
     Write-Program 'claim(1 ~= 1 +- 0)'
     [void](Invoke-Wec 1 @('check', $file))
+    Write-Program @'
+world workshop:
+    record Meter:
+        amps: int
+        mode: AC | DC
+        readings: list<int>
+        source: has fire
+    record Panel:
+        meter: record Meter
+        spare: set<record Meter>
+    given torch has fire
+    entity bench:
+        slot panel: record Panel = Panel{meter: Meter{amps: 10, mode: AC, readings: [3, 7], source: torch}, spare: {}}
+    slot meters: set<record Meter> = {Meter{source: torch, readings: [3, 7], mode: AC, amps: 10}, Meter{amps: 10, mode: AC, readings: [3, 7], source: torch}}
+    slot saved: list<record Meter> = []
+    slot total: int = 0
+    slot pending: record Panel = unknown
+    action save(m):
+        requires m.mode is AC and m.amps == 10 and length(m.readings) == 2
+        set saved = [m]
+        set total = total + m.amps
+        emit saved(m)
+when pending.meter.mode is not AC:
+    emit unexpected()
+claim(bench.panel.meter.amps is not 11 and bench.panel.meter.source has fire)
+claim(bench.panel.meter in meters and length(meters) == 1)
+for meter in meters:
+    save(meter)
+    for reading in meter.readings:
+        set total = total + reading
+claim(all(meter in saved: meter.amps == 10 and any(r in meter.readings: r == 7)))
+set pending = Panel{meter: bench . panel . meter, spare: {}}
+claim(pending.meter in saved and total == 20)
+'@
+    $records = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ($records.state.'bench.panel'.meter.amps -eq '10') 'Record fields were not serialized as nested properties.'
+    Assert-World (@($records.state.meters).Count -eq 1) 'Record field ordering affected set deduplication.'
+    Assert-World (@($records.events).Count -eq 1 -and $records.events[0].name -eq 'saved') 'Record field reads or action bindings were incorrect.'
+
+    Write-Program @'
+record Holder:
+    owner: has fire
+slot live: record Holder = Holder{owner: torch}
+given torch has fire
+action relocate():
+    torch give lamp carrying fire
+    emit relocated()
+action replace():
+    relocate()
+    set live = Holder{owner: lamp}
+suppose rehearsal is running:
+    relocate()
+    recover record_invalidated():
+        claim(raised(record_invalidated()) and live.owner has fire)
+claim(can(replace()) and live.owner has fire)
+replace()
+claim(lamp has fire and live.owner has fire)
+'@
+    $records = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ($records.state.live.owner -eq 'lamp' -and @($records.events).Count -eq 1) 'Record replacement did not commit atomically.'
+    Assert-World ($records.rehearsals[0].state.live.owner -eq 'torch' -and @($records.rehearsals[0].events).Count -eq 0) 'Record invalidation leaked action effects.'
+    Assert-World ($records.rehearsals[0].exception.name -eq 'record_invalidated' -and $records.rehearsals[0].recovery.verdict -eq 'true') 'Record invalidation did not recover from the entry world.'
+
+    Write-Program @'
+record Holder:
+    owner: is lit
+slot torch.state: lit | dark = lit
+slot holders: list<record Holder> = [Holder{owner: torch.state}]
+suppose torch.state is dark:
+    emit unexpected()
+    recover list_invalidated():
+        claim(all(holder in holders: holder.owner is lit))
+claim(torch.state is lit)
+'@
+    $records = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ($records.rehearsals[0].exception.name -eq 'list_invalidated' -and $records.rehearsals[0].recovery.verdict -eq 'true') 'A hypothetical premise invalidated a nested record without recovery.'
+    Assert-World (@($records.rehearsals[0].events).Count -eq 0) 'The body ran after its hypothetical premise invalidated a nested record.'
+
+    foreach ($example in @(
+        @{ Declaration = 'slot p: record Point = Point{x: 1, x: 2}'; Error = 'duplicate field' },
+        @{ Declaration = 'slot p: record Point = Point{}'; Error = 'missing field' },
+        @{ Declaration = 'slot p: record Point = Point{z: 1}'; Error = 'unknown field' },
+        @{ Declaration = 'slot p: record Point = Point{x: red}'; Error = 'outside the item domain' },
+        @{ Declaration = 'slot p: record Point = Other{x: 1}'; Error = 'expected a Point record' },
+        @{ Declaration = 'slot p: list<record Missing> = []'; Error = 'unknown record type' }
+    )) {
+        Write-Program "record Point:`n    x: int`n$($example.Declaration)"
+        [void](Invoke-Wec 1 @('check', $file))
+        $diagnostic = (Get-Content -LiteralPath $stderr -Raw) -replace '\s+', ' '
+        Assert-World ($diagnostic -match $example.Error) "Missing diagnostic: $($example.Error)`n$diagnostic"
+    }
+
+    Write-Program @'
+record Shelf:
+    books: list<int>
+slot shelves: list<record Shelf> = [Shelf{books: [1]}]
+for shelf in shelves:
+    when length(shelf.books) == 1:
+        emit found()
+    when any(book in shelf: book == 1):
+        emit unexpected()
+'@
+    $records = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World (@($records.events).Count -eq 1 -and $records.events[0].name -eq 'found') 'A record binding was treated as a collection.'
+
+    Write-Program @'
+slot values: list<int> = 0..10
+slot nested: list<list<int>> = [-2 .. 2, 3..3, 5..2]
+slot large: list<int> = 9223372036854775808..9223372036854775810
+claim(length(values) == 10 and 0 in values and 9 in values)
+claim([-2, -1, 0, 1] in nested and [] in nested)
+when 10 in values:
+    emit unexpected()
+set values = -1..2
+for value in values:
+    emit saw(value)
+claim(length(values) == 3 and 9223372036854775809 in large)
+'@
+    $ranges = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World (($ranges.events.arguments -join ',') -eq '-1,0,1') 'Range assignment did not enumerate in order.'
+    Assert-World ($ranges.state.nested[1].Count -eq 0 -and $ranges.state.nested[2].Count -eq 0) 'Equal or descending bounds did not produce empty lists.'
+
+    Write-Program 'slot values: list<int> = 0..100001'
+    [void](Invoke-Wec 1 @('check', $file))
+    $diagnostic = (Get-Content -LiteralPath $stderr -Raw) -replace '\s+', ' '
+    Assert-World ($diagnostic -match 'at most 100000 items') 'An oversized range did not report its limit.'
+
+    foreach ($declaration in @(
+        'slot values: list<int> = 0..2.5',
+        'slot values: list<int> = 0...2',
+        'slot values: set<int> = 0..2'
+    )) {
+        Write-Program $declaration
+        [void](Invoke-Wec 1 @('check', $file))
+    }
+
     Write-Output 'World compiler regression tests passed.'
 } finally {
     Remove-Item -LiteralPath @($file, $stderr) -Force -ErrorAction SilentlyContinue

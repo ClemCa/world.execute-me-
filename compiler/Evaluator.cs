@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Bindings = System.Collections.Immutable.ImmutableDictionary<string, WorldExecuteMe.Compiler.ItemValue>;
 
 namespace WorldExecuteMe.Compiler;
 
@@ -23,7 +24,7 @@ internal sealed class Execution(int id, int? parent, Fact? premise, World world)
 internal sealed class Evaluator(CheckedModule module, bool trace)
 {
     private static readonly double FloatEpsilon = double.BitIncrement(1.0) - 1.0;
-    private static readonly IReadOnlyDictionary<string, string> NoBindings = new Dictionary<string, string>();
+    private static readonly Bindings NoBindings = Bindings.Empty.WithComparers(StringComparer.Ordinal);
     private readonly List<string> traceEntries = [];
     private readonly List<Execution> rehearsals = [];
     private int nextId = 1;
@@ -51,13 +52,28 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             Fail(root, new Failure(new Source(1, 1), Verdict.Error, conflict));
             return root;
         }
+        foreach (var cell in module.Cells.Values)
+        {
+            if (cell.InitialData is { } value && cell.DataType!.Rejection(value, module.Records, initial) is { } reason)
+            {
+                root.World = initial;
+                Fail(root, InvalidData(cell.At, cell, reason));
+                Recover(module.Module.Body, root, initial, NoBindings);
+                return root;
+            }
+        }
+        foreach (var cell in module.Cells.Values)
+        {
+            if (cell.InitialData is { } value)
+                initial.Data.Add(cell.Path, value);
+        }
         root.World = initial;
-        Execute(module.Module.Body, root);
-        Recover(module.Module.Body, root, initial);
+        Execute(module.Module.Body, root, NoBindings);
+        Recover(module.Module.Body, root, initial, NoBindings);
         return root;
     }
 
-    private void Execute(List<Stmt> body, Execution scope)
+    private void Execute(List<Stmt> body, Execution scope, Bindings bindings)
     {
         foreach (var statement in body)
         {
@@ -67,11 +83,11 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             }
             switch (statement)
             {
-                case CellStmt or GivenStmt or RuleStmt or ActionStmt or RecoverStmt or TheoremStmt or TupleStmt or RelationStmt:
+                case CellStmt or GivenStmt or RuleStmt or ActionStmt or RecoverStmt or TheoremStmt or TupleStmt or RelationStmt or RecordStmt:
                     break;
                 case ClaimStmt claim:
                 {
-                    var proof = Prove(claim.Condition, scope.World, NoBindings);
+                    var proof = Prove(claim.Condition, scope.World, bindings);
                     if (proof.Proven)
                     {
                         Trace(scope, $"claim proven: {proof.Reason}");
@@ -84,63 +100,92 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
                 }
                 case WhenStmt gate:
                 {
-                    var proof = Prove(gate.Condition, scope.World, NoBindings);
+                    var proof = Prove(gate.Condition, scope.World, bindings);
                     Trace(scope, $"when {(proof.Proven ? "proven" : "skipped")}: {proof.Reason}");
                     if (proof.Proven)
                     {
-                        Execute(gate.Body, scope);
+                        Execute(gate.Body, scope, bindings);
                     }
                     break;
                 }
                 case SupposeStmt suppose:
-                    Rehearse(suppose, scope);
+                    Rehearse(suppose, scope, bindings);
                     break;
                 case RepeatStmt repeat:
                     for (var pass = 0; pass < repeat.Count && scope.Failure is null; pass++)
                     {
                         Trace(scope, $"repeat {pass + 1}/{repeat.Count}");
-                        Execute(repeat.Body, scope);
+                        Execute(repeat.Body, scope, bindings);
+                    }
+                    break;
+                case ForStmt loop:
+                    if (FindCollection(loop.Path, scope.World, bindings) is not { } collection)
+                    {
+                        Fail(scope, UnknownCollection(loop.At, loop.Path));
+                        break;
+                    }
+                    foreach (var item in collection.Items)
+                    {
+                        if (scope.Failure is not null) break;
+                        Trace(scope, $"for {loop.Variable} = {item}");
+                        Execute(loop.Body, scope, bindings.SetItem(loop.Variable, item));
                     }
                     break;
                 default:
-                    Commit(statement, scope);
+                    Commit(statement, scope, bindings);
                     break;
             }
         }
     }
 
-    private void Rehearse(SupposeStmt suppose, Execution parent)
+    private void Rehearse(SupposeStmt suppose, Execution parent, Bindings bindings)
     {
-        var branch = new Execution(nextId++, parent.Id, suppose.Premise, parent.World);
+        var premise = ResolveFact(suppose.Premise, bindings);
+        var branch = new Execution(nextId++, parent.Id, premise, parent.World);
         rehearsals.Add(branch);
-        Trace(branch, $"suppose {suppose.Premise} (from world {parent.Id})");
+        Trace(branch, $"suppose {premise} (from world {parent.Id})");
 
         var assumed = parent.World.Fork();
-        if (module.Cells.ContainsKey(suppose.Premise.Subject))
+        if (TryReadField(suppose.Premise.Subject, parent.World, bindings, out _, out _))
         {
-            assumed.Values[suppose.Premise.Subject] = suppose.Premise.Value;
+            Fail(branch, Error(suppose.At, "a rehearsal premise cannot write a record field"));
+            return;
+        }
+        if (module.Cells.TryGetValue(premise.Subject, out var cell))
+        {
+            if (premise.Relation != Relation.Is || premise.Negated || !cell.Accepts(premise.Value))
+            {
+                Fail(branch, Error(suppose.At, $"'{premise.Subject}' needs a concrete value in its domain"));
+                return;
+            }
+            assumed.Values[premise.Subject] = premise.Value;
         }
         else
         {
-            assumed.Held.TryAdd(suppose.Premise, "rehearsal premise");
+            assumed.Held.TryAdd(premise, "rehearsal premise");
         }
         if (assumed.Refresh() is { } conflict)
         {
             Fail(branch, new Failure(suppose.At, Verdict.False, conflict));
         }
+        else if (CheckData(assumed, suppose.At) is { } invalid)
+        {
+            Fail(branch, invalid);
+            Recover(suppose.Body, branch, parent.World, bindings);
+        }
         else
         {
             branch.World = assumed;
-            Execute(suppose.Body, branch);
-            Recover(suppose.Body, branch, parent.World);
+            Execute(suppose.Body, branch, bindings);
+            Recover(suppose.Body, branch, parent.World, bindings);
         }
         Trace(branch, $"end rehearsal ({branch.Verdict.ToString().ToLowerInvariant()}); no changes committed to world {parent.Id}");
     }
 
-    private void Recover(List<Stmt> body, Execution scope, World entry)
+    private void Recover(List<Stmt> body, Execution scope, World entry, Bindings bindings)
     {
         if (scope.Failure?.Reason is not { } reason || body.LastOrDefault() is not RecoverStmt clause
-            || !clause.Reason.Matches(reason))
+            || !ResolveCall(clause.Reason, bindings).Matches(reason))
         {
             return;
         }
@@ -149,14 +194,14 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         var recovery = new Execution(nextId++, scope.Id, null, world);
         scope.Recovery = recovery;
         Trace(recovery, $"recover {reason} from world {scope.Id}");
-        Execute(clause.Body, recovery);
+        Execute(clause.Body, recovery, bindings);
     }
 
-    private void Commit(Stmt statement, Execution scope)
+    private void Commit(Stmt statement, Execution scope, Bindings bindings)
     {
         var candidate = scope.World.Fork();
         var staged = new StagedEffects();
-        if (Effect(statement, candidate, NoBindings, staged) is { } failure)
+        if ((Effect(statement, candidate, bindings, staged) ?? CheckData(candidate, statement.At)) is { } failure)
         {
             Fail(scope, failure);
             return;
@@ -169,21 +214,133 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         }
     }
 
-    private Failure? Effect(Stmt statement, World world, IReadOnlyDictionary<string, string> bindings,
+    private Failure? CheckData(World world, Source at)
+    {
+        foreach (var (path, value) in world.Data)
+        {
+            var cell = module.Cells[path];
+            if (cell.DataType!.Rejection(value, module.Records, world) is { } reason)
+                return InvalidData(at, cell, reason);
+        }
+        return null;
+    }
+
+    private static Failure InvalidData(Source at, CellStmt cell, string reason) =>
+        cell.DataType is RecordItemType
+            ? new(at, Verdict.Unproven, $"record '{cell.Path}' is invalid: {reason}", new Call("record_invalidated", []))
+            : new(at, Verdict.Unproven, $"collection '{cell.Path}' is invalid: {reason}", new Call("list_invalidated", []));
+
+    private Failure? Effect(Stmt statement, World world, Bindings bindings,
         StagedEffects? staged) => statement switch
     {
         InvokeStmt invoke => Perform(invoke.Term, invoke.At, world, bindings, staged),
         SwitchStmt change => Switch(change, world, bindings, staged),
         SetStmt set => Set(set, world, bindings, staged),
+        SetDataStmt set => SetData(set, world, bindings, staged),
         EmitStmt emit => Emit(emit, bindings, staged),
-        ChangeTupleStmt change => world.ChangeTuple(Relations.Substitute(change.Tuple, bindings), change.Add)
-            ? null : Error(change.At, $"no direct evidence for {Relations.Substitute(change.Tuple, bindings)}"),
+        ChangeTupleStmt change => world.ChangeTuple(ResolveCall(change.Tuple, bindings), change.Add)
+            ? null : Error(change.At, $"no direct evidence for {ResolveCall(change.Tuple, bindings)}"),
         WhenStmt gate => GuardedEffects(gate, world, bindings, staged),
+        ForStmt loop => EnumerateEffects(loop, world, bindings, staged),
         RaiseStmt raise => Raise(raise, world, bindings),
         _ => throw new InvalidOperationException("expected a checked effect"),
     };
 
-    private Failure? GuardedEffects(WhenStmt gate, World world, IReadOnlyDictionary<string, string> bindings,
+    private Failure? SetData(SetDataStmt set, World world, Bindings bindings,
+        StagedEffects? staged)
+    {
+        var path = ResolvePath(set.Path, bindings);
+        if (!module.Cells.TryGetValue(path, out var cell) || cell.DataType is not { } type)
+            return Error(set.At, $"'{path}' is not a record or collection slot");
+        if (ResolveItem(set.Value, world, bindings) is not { } value)
+            return new(set.At, Verdict.Unproven, $"no known value for a field in {set.Value}");
+        if (type.Rejection(value, module.Records, null) is { } mismatch)
+            return Error(set.At, $"'{path}': {mismatch}");
+        if (type.Rejection(value, module.Records, world) is { } reason)
+            return InvalidData(set.At, cell, reason);
+        world.Data[path] = value;
+        staged?.Trace.Add($"set {path} = {value}");
+        return null;
+    }
+
+    private ItemValue? ResolveItem(ItemValue item, World world, Bindings bindings)
+    {
+        switch (item)
+        {
+            case AtomItem atom:
+                if (bindings.TryGetValue(atom.Value, out var local)) return local;
+                return TryReadField(atom.Value, world, bindings, out var field, out _)
+                    ? field : new AtomItem(ResolvePath(atom.Value, bindings));
+            case ListValue collection:
+                var items = collection.Items.Select(child => ResolveItem(child, world, bindings)).ToArray();
+                return items.Contains(null) ? null : new ListValue([.. items.Select(child => child!)], collection.IsSet);
+            case RecordValue record:
+                var fields = record.Fields.Select(field =>
+                    (field.Key, Value: ResolveItem(field.Value, world, bindings))).ToArray();
+                return fields.Any(field => field.Value is null) ? null
+                    : new RecordValue(record.Name, [.. fields.Select(field => KeyValuePair.Create(field.Key, field.Value!))]);
+            default:
+                throw new InvalidOperationException("unknown item value");
+        }
+    }
+
+    private ListValue? FindCollection(string path, World world, Bindings bindings)
+    {
+        if (bindings.TryGetValue(path, out var local))
+            return local is AtomItem atom ? world.Data.GetValueOrDefault(atom.Value) as ListValue : local as ListValue;
+        return TryReadField(path, world, bindings, out var field, out _)
+            ? field as ListValue : world.Data.GetValueOrDefault(ResolvePath(path, bindings)) as ListValue;
+    }
+
+    private bool TryReadField(string path, World world, Bindings bindings, out ItemValue? value, out ItemType? type)
+    {
+        var head = Names.Head(path);
+        if (head.Length < path.Length && bindings.GetValueOrDefault(head) is RecordValue record)
+            return ReadPath(path[(head.Length + 1)..], record, new RecordItemType(record.Name), out value, out type);
+
+        var resolved = ResolvePath(path, bindings);
+        var prefix = resolved;
+        while (!module.Cells.ContainsKey(prefix) && prefix.LastIndexOf('.') is var dot && dot >= 0)
+        {
+            prefix = prefix[..dot];
+            if (module.Cells.TryGetValue(prefix, out var cell) && cell.DataType is RecordItemType)
+                return ReadPath(resolved[(dot + 1)..], world.Data.GetValueOrDefault(prefix), cell.DataType, out value, out type);
+        }
+        value = null;
+        type = null;
+        return false;
+    }
+
+    private bool ReadPath(string path, ItemValue? parent, ItemType? parentType, out ItemValue? value, out ItemType? type)
+    {
+        foreach (var field in path.Split('.'))
+        {
+            parentType = module.Records.Field(parentType, field);
+            parent = (parent as RecordValue)?.Fields.FirstOrDefault(entry => entry.Key == field).Value;
+        }
+        value = parent;
+        type = parentType;
+        return true;
+    }
+
+    private static Failure UnknownCollection(Source at, string path) =>
+        new(at, Verdict.Unproven, $"no known collection for '{path}'");
+
+    private Failure? EnumerateEffects(ForStmt loop, World world, Bindings bindings, StagedEffects? staged)
+    {
+        if (FindCollection(loop.Path, world, bindings) is not { } collection)
+            return UnknownCollection(loop.At, loop.Path);
+        foreach (var item in collection.Items)
+        {
+            staged?.Trace.Add($"for {loop.Variable} = {item}");
+            var locals = bindings.SetItem(loop.Variable, item);
+            foreach (var child in loop.Body)
+                if (Effect(child, world, locals, staged) is { } failure) return failure;
+        }
+        return null;
+    }
+
+    private Failure? GuardedEffects(WhenStmt gate, World world, Bindings bindings,
         StagedEffects? staged)
     {
         if (Prove(gate.Condition, world, bindings).Proven)
@@ -192,7 +349,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return null;
     }
 
-    private Failure? Raise(RaiseStmt raise, World world, IReadOnlyDictionary<string, string> bindings)
+    private Failure? Raise(RaiseStmt raise, World world, Bindings bindings)
     {
         if (raise.Guard is not null && !Prove(raise.Guard, world, bindings).Proven)
         {
@@ -202,7 +359,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return new Failure(raise.At, Verdict.Unproven, $"raised {reason}", reason);
     }
 
-    private static Failure? Emit(EmitStmt emit, IReadOnlyDictionary<string, string> bindings, StagedEffects? staged)
+    private static Failure? Emit(EmitStmt emit, Bindings bindings, StagedEffects? staged)
     {
         if (staged is not null)
         {
@@ -213,12 +370,12 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return null;
     }
 
-    private Failure? Switch(SwitchStmt change, World world, IReadOnlyDictionary<string, string> bindings,
+    private Failure? Switch(SwitchStmt change, World world, Bindings bindings,
         StagedEffects? staged)
     {
-        var path = Names.ResolvePath(change.Path, bindings);
-        var from = Names.Resolve(change.From, bindings);
-        var to = Names.Resolve(change.To, bindings);
+        var path = ResolvePath(change.Path, bindings);
+        var from = Resolve(change.From, bindings);
+        var to = Resolve(change.To, bindings);
         if (!module.Cells.TryGetValue(path, out var cell) || cell.IsInput)
         {
             return Error(change.At, $"'{path}' is not a mutable slot");
@@ -235,9 +392,9 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return WriteSlot(change.At, path, to, $"switch {path} from {from} to {to}", world, staged);
     }
 
-    private Failure? Set(SetStmt set, World world, IReadOnlyDictionary<string, string> bindings, StagedEffects? staged)
+    private Failure? Set(SetStmt set, World world, Bindings bindings, StagedEffects? staged)
     {
-        var path = Names.ResolvePath(set.Path, bindings);
+        var path = ResolvePath(set.Path, bindings);
         if (!module.Cells.TryGetValue(path, out var cell) || cell.IsInput || cell.Numeric == NumericKind.None)
             return Error(set.At, $"'{path}' is not a mutable numeric slot");
         if (EvaluateNumber(set.Value, world, bindings) is not { } value)
@@ -259,20 +416,22 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return null;
     }
 
-    private Failure? Perform(ActionTerm term, Source at, World world, IReadOnlyDictionary<string, string> bindings,
+    private Failure? Perform(ActionTerm term, Source at, World world, Bindings bindings,
         StagedEffects? staged)
     {
         if (term is Transfer transfer)
         {
-            var resolved = new Transfer(Names.Resolve(transfer.Sender, bindings), transfer.Verb,
-                Names.Resolve(transfer.Recipient, bindings), Names.Resolve(transfer.Payload, bindings));
+            var resolved = new Transfer(Resolve(transfer.Sender, bindings), transfer.Verb,
+                Resolve(transfer.Recipient, bindings), Resolve(transfer.Payload, bindings));
             return Deliver(resolved, at, world, staged);
         }
 
         var call = ResolveCall((Call)term, bindings);
         var action = module.Actions[call.Name];
-        var locals = action.Signature.Parameters.Zip(call.Arguments)
-            .ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.Ordinal);
+        var arguments = ((Call)term).Arguments;
+        var locals = NoBindings.AddRange(action.Signature.Parameters.Zip(arguments,
+            (parameter, argument) => KeyValuePair.Create(parameter,
+                bindings.GetValueOrDefault(argument) ?? new AtomItem(argument))));
         foreach (var statement in action.Body)
         {
             if (statement is RequiresStmt requirement)
@@ -296,7 +455,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
     {
         if (!Names.IsName(transfer.Sender) || !Names.IsName(transfer.Recipient) || !Names.IsName(transfer.Payload))
         {
-            return Error(at, $"{transfer}: transfer participants and payload must be names, not numbers");
+            return Error(at, $"{transfer}: transfer participants and payload must be names");
         }
         foreach (var actor in new[] { transfer.Sender, transfer.Recipient })
         {
@@ -349,8 +508,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return null;
     }
 
-    private (bool Proven, string Reason) Prove(Condition condition, World world,
-        IReadOnlyDictionary<string, string> bindings)
+    private (bool Proven, string Reason) Prove(Condition condition, World world, Bindings bindings)
     {
         List<string> failures = [];
         foreach (var conjunction in condition.Alternatives)
@@ -374,15 +532,24 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return (false, string.Join("; or ", failures));
     }
 
-    private (bool Proven, string Reason) ProveTest(Test test, World world, IReadOnlyDictionary<string, string> bindings)
+    private (bool Proven, string Reason) ProveTest(Test test, World world, Bindings bindings)
     {
         if (test is FactTest fact)
         {
-            var resolved = fact.Fact with
+            var resolved = ResolveFact(fact.Fact, bindings);
+            if (TryReadField(fact.Fact.Subject, world, bindings, out var field, out var type))
             {
-                Subject = Names.ResolvePath(fact.Fact.Subject, bindings),
-                Value = Names.Resolve(fact.Fact.Value, bindings),
-            };
+                if (field is not AtomItem atom) return (false, $"no known scalar value for {fact.Fact.Subject}");
+                if (type is ScalarItemType scalar)
+                {
+                    var holds = resolved.Relation == Relation.Is && (resolved.Negated
+                        ? atom.Value != resolved.Value
+                            && scalar.Rejection(new AtomItem(resolved.Value), module.Records, null) is null
+                        : atom.Value == resolved.Value);
+                    return (holds, $"{fact.Fact.Subject} is {atom.Value}");
+                }
+                resolved = resolved with { Subject = atom.Value };
+            }
             if (world.Support(resolved) is { } support)
             {
                 return (true, $"{resolved} ({support})");
@@ -395,7 +562,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         }
         if (test is TupleTest tupleTest)
         {
-            var tuple = Relations.Substitute(tupleTest.Tuple, bindings);
+            var tuple = ResolveCall(tupleTest.Tuple, bindings);
             return world.Relationships.ContainsKey(tuple.ToString())
                 ? (true, $"established relation {tuple}") : (false, $"no evidence for {tuple}");
         }
@@ -404,6 +571,28 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             var reason = ResolveCall(raised.Reason, bindings);
             return world.CollapseReason?.Matches(reason) == true
                 ? (true, $"recovery evidence: {reason}") : (false, $"no recovery evidence for {reason}");
+        }
+        if (test is MembershipTest membership)
+        {
+            if (FindCollection(membership.Path, world, bindings) is not { } collection)
+                return (false, $"no known collection for '{membership.Path}'");
+            if (ResolveItem(membership.Item, world, bindings) is not { } item)
+                return (false, $"no known value for {membership.Item}");
+            return collection.Contains(item)
+                ? (true, $"{item} is in {membership.Path}")
+                : (false, $"{item} is absent from {membership.Path}");
+        }
+        if (test is QuantifiedTest quantified)
+        {
+            if (FindCollection(quantified.Path, world, bindings) is not { } collection)
+                return (false, $"no known collection for '{quantified.Path}'");
+            foreach (var item in collection.Items)
+            {
+                var result = Prove(quantified.Body, world, bindings.SetItem(quantified.Variable, item));
+                if (result.Proven != quantified.All)
+                    return (result.Proven, $"{quantified.Variable} = {item}: {result.Reason}");
+            }
+            return quantified.All ? (true, $"{quantified} holds") : (false, $"no witness for {quantified}");
         }
         if (test is ComparisonTest comparison)
         {
@@ -435,7 +624,8 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             return (holds, $"{left} {comparison.Operator} {right} ({(holds ? "holds" : "does not hold")})");
         }
         var can = (CanTest)test;
-        var failure = Perform(can.Term, default, world.Fork(), bindings, null);
+        var candidate = world.Fork();
+        var failure = Perform(can.Term, default, candidate, bindings, null) ?? CheckData(candidate, default);
         return failure is null ? (true, $"{can} is feasible") : (false, failure.Message);
     }
 
@@ -446,16 +636,20 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         return (holds, $"{left} == {right} +- {tolerance} ({(holds ? "holds" : "does not hold")})");
     }
 
-    private static NumericValue? EvaluateNumber(NumericExpression expression, World world,
-        IReadOnlyDictionary<string, string> bindings)
+    private NumericValue? EvaluateNumber(NumericExpression expression, World world, Bindings bindings)
     {
         switch (expression)
         {
+            case ListLength length:
+                var list = FindCollection(length.Path, world, bindings);
+                return list is null ? null : new NumericValue(list.Items.Length, 0);
             case NumericLiteral literal:
                 return NumericValue.Parse(literal.Value);
             case NumericReference reference:
-                var text = bindings.GetValueOrDefault(reference.Path)
-                    ?? world.Values.GetValueOrDefault(Names.ResolvePath(reference.Path, bindings));
+                if (TryReadField(reference.Path, world, bindings, out var field, out _))
+                    return field is AtomItem atom ? NumericValue.Parse(atom.Value) : null;
+                var text = bindings.TryGetValue(reference.Path, out var local)
+                    ? (local as AtomItem)?.Value : world.Values.GetValueOrDefault(ResolvePath(reference.Path, bindings));
                 return text is null ? null : NumericValue.Parse(text);
             case NumericSum sum:
                 if (EvaluateNumber(sum.First, world, bindings) is not { } total) return null;
@@ -536,8 +730,23 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         }
     }
 
-    private static Call ResolveCall(Call call, IReadOnlyDictionary<string, string> bindings) =>
-        call with { Arguments = call.Arguments.Select(argument => Names.Resolve(argument, bindings)).ToArray() };
+    private static string Resolve(string name, Bindings bindings) => bindings.TryGetValue(name, out var value)
+        ? value.ToString()! : name;
+
+    private static string ResolvePath(string path, Bindings bindings)
+    {
+        var head = Names.Head(path);
+        return Resolve(head, bindings) + path[head.Length..];
+    }
+
+    private static Fact ResolveFact(Fact fact, Bindings bindings) => fact with
+    {
+        Subject = ResolvePath(fact.Subject, bindings),
+        Value = Resolve(fact.Value, bindings),
+    };
+
+    private static Call ResolveCall(Call call, Bindings bindings) =>
+        call with { Arguments = call.Arguments.Select(argument => Resolve(argument, bindings)).ToArray() };
 
     private static Failure Error(Source at, string message) => new(at, Verdict.Error, message);
 

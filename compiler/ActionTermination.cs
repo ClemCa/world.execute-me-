@@ -174,6 +174,11 @@ internal static class ActionTermination
         }
 
         static bool NoProbe(Condition condition) =>
-            !condition.Alternatives.SelectMany(c => c).Any(t => t is CanTest);
+            condition.Alternatives.SelectMany(c => c).All(t => t switch
+            {
+                CanTest => false,
+                QuantifiedTest quantified => NoProbe(quantified.Body),
+                _ => true,
+            });
     }
 }

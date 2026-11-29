@@ -15,6 +15,8 @@ $spacing: horizontal
 $comment:simple: //
 $word: (?!(?:action|and|can|carrying|claim|emit|from|give|given|grant|has|input|is|not|or|raise|raised|recover|repeat|requires|rule|share|slot|suppose|switch|to|when)(?![a-zA-Z0-9_]))[a-zA-Z_][a-zA-Z0-9_]*
 $number: -?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?![a-zA-Z0-9_.])
+$integer_range: -?[0-9]+[ \t]*\.\.[ \t]*-?[0-9]+(?![a-zA-Z0-9_.])
+$item_path: [a-zA-Z_][a-zA-Z0-9_]*(?:[ \t]*\.[ \t]*[a-zA-Z_][a-zA-Z0-9_]*)*
 $count: [0-9]+(?![a-zA-Z0-9_])
 $math_op: \+(?!-)|-
 $compare_op: <=|>=|==|!=|~=|<(?!\=)|>(?!\=)
@@ -28,6 +30,16 @@ $rparen:simple: )
 $comma:simple: ,
 $semi:simple: ;
 $colon:simple: :
+$lbracket:simple: [
+$rbracket:simple: ]
+$lbrace:simple: {
+$rbrace:simple: }
+$kw_list: list(?![a-zA-Z0-9_])
+$kw_length: length(?![a-zA-Z0-9_])
+$kw_for: for(?![a-zA-Z0-9_])
+$kw_in: in(?![a-zA-Z0-9_])
+$kw_record: record(?![a-zA-Z0-9_])
+$quantifier: (?:all|any)(?![a-zA-Z0-9_])
 
 # Keywords must end at a token boundary: e.g. `is notable` is not `is not able`.
 $kw_action: action(?![a-zA-Z0-9_])
@@ -79,7 +91,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 
 @line_body: @statement ($[semi] @statement)*
 
-@statement: [@header | @add_tuple | @remove_tuple | @cases_stmt | @relation_stmt | @given_tuple | @prove_stmt | @tuple_rule | @given_stmt | @slot_stmt | @input_stmt | @rule_line | @requires_stmt | @claim_stmt | @switch_stmt | @set_stmt | @emit_stmt | @raise_stmt | @transfer | @invoke | @entity_fact]
+@statement: [@header | @add_tuple | @remove_tuple | @cases_stmt | @relation_stmt | @given_tuple | @prove_stmt | @tuple_rule | @given_stmt | @data_slot | @slot_stmt | @input_stmt | @rule_line | @requires_stmt | @claim_stmt | @switch_stmt | @set_data | @set_stmt | @emit_stmt | @raise_stmt | @transfer | @invoke | @entity_fact | @record_field]
 @add_tuple: $[kw_add] @invoke
 @remove_tuple: $[kw_remove] @invoke
 @cases_stmt: $[kw_cases] @word $[colon] @domain
@@ -92,9 +104,10 @@ $kw_where: where(?![a-zA-Z0-9_])
 @tuple_list: @invoke ($[kw_and] @invoke)*
 
 # Block heads. Placement of statements inside a block is checked after parsing.
-@header: [@world_header | @entity_header | @theorem_header | @rule_header | @action_header | @when_header | @suppose_header | @repeat_header | @recover_header]
+@header: [@world_header | @entity_header | @record_header | @theorem_header | @rule_header | @action_header | @when_header | @suppose_header | @repeat_header | @for_header | @recover_header]
 @entity_header: $[kw_entity] @word $[colon]
 @world_header: $[kw_world] @word $[colon]
+@record_header: $[kw_record] @word $[colon]
 @theorem_header: $[kw_theorem] @signature $[colon]
 @recover_header: $[kw_recover] @invoke $[colon]
 @rule_header: $[kw_rule] @signature $[colon]
@@ -102,6 +115,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 @when_header: $[kw_when] @condition $[colon]
 @suppose_header: $[kw_suppose] @fact $[colon]
 @repeat_header: $[kw_repeat] $[count] $[colon]
+@for_header: $[kw_for] @word $[kw_in] @path $[colon]
 @signature: @word $[lparen] (@parameters)? $[rparen]
 @parameters: @word ($[comma] @word)*
 
@@ -111,6 +125,25 @@ $kw_where: where(?![a-zA-Z0-9_])
 @slot_stmt: $[kw_slot] @path $[colon] @domain = @value
 @input_stmt: $[kw_input] @path $[colon] @domain
 @domain: @value (| @value)*
+@data_slot: $[kw_slot] @path $[colon] @data_type = [@data_literal | @unknown]
+@unknown: unknown
+@list_type: $[kw_list] < @item_type >
+@set_type: $[kw_set] < @item_type >
+@collection_type: [@list_type | @set_type]
+@data_type: [@collection_type | @record_type]
+@record_type: $[kw_record] @word
+@record_field: @word $[colon] @item_type
+@item_type: [@data_type | @evidence_type | @domain]
+@evidence_type: [@is_clause | @has_clause]
+@list_literal: $[lbracket] (@item ($[comma] @item)*)? $[rbracket]
+@set_literal: $[lbrace] (@item ($[comma] @item)*)? $[rbrace]
+@record_literal: @word $[lbrace] (@field_value ($[comma] @field_value)*)? $[rbrace]
+@field_value: @word $[colon] @item
+@data_literal: [@range_literal | @list_literal | @set_literal | @record_literal]
+@range_literal: $[integer_range]
+@item: [@data_literal | @item_atom]
+# Keep a dotted item in one token inside repeated record fields.
+@item_atom: [@number | $[item_path]]
 @rule_line: @fact_list => @fact
 @fact_list: @fact ($[kw_and] @fact)*
 @requires_stmt: $[kw_requires] @condition
@@ -118,7 +151,9 @@ $kw_where: where(?![a-zA-Z0-9_])
 
 @condition: @conjunction ($[kw_or] @conjunction)*
 @conjunction: @test ($[kw_and] @test)*
-@test: [@can_test | @raised_test | @invoke | @fact | @tolerant_compare | @compare]
+@test: [@can_test | @raised_test | @quantified | @membership | @tolerant_compare | @compare | @invoke | @fact]
+@quantified: $[quantifier] $[lparen] @word $[kw_in] @path $[colon] @condition $[rparen]
+@membership: @item $[kw_in] @path
 @raised_test: $[kw_raised] $[lparen] @invoke $[rparen]
 @can_test: $[kw_can] $[lparen] @action_term $[rparen]
 @fact: @path @predicate
@@ -131,6 +166,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 # Effects and action calls
 @switch_stmt: $[kw_switch] @path $[kw_from] @value $[kw_to] @value
 @set_stmt: $[kw_set] @path = @math
+@set_data: $[kw_set] @path = @data_literal
 @emit_stmt: $[kw_emit] @invoke
 @raise_stmt: $[kw_raise] @invoke ($[kw_when] @condition)?
 @action_term: [@transfer | @invoke]
@@ -148,7 +184,8 @@ $kw_where: where(?![a-zA-Z0-9_])
 @tolerant_compare: @math $[compare_op] @math $[plus_minus] @math
 @math: @math_atom (@math_tail)*
 @math_tail: $[math_op] @math_atom
-@math_atom: [@number | @path | @math_group]
+@math_atom: [@length | @number | @path | @math_group]
+@length: $[kw_length] $[lparen] @path $[rparen]
 @math_group: $[lparen] @math $[rparen]
 
 # Values and paths

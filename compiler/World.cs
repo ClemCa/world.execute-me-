@@ -7,6 +7,7 @@ internal readonly record struct Share(string Source, string Recipient, string Pa
 internal sealed class World(CheckedModule module)
 {
     public Dictionary<string, string> Values { get; private init; } = new(StringComparer.Ordinal);
+    public Dictionary<string, ItemValue> Data { get; private init; } = new(StringComparer.Ordinal);
     public Dictionary<Fact, string> Held { get; private init; } = [];
     public HashSet<Share> Shares { get; private init; } = [];
     public Call? CollapseReason { get; set; }
@@ -17,6 +18,7 @@ internal sealed class World(CheckedModule module)
     public World Fork() => new(module)
     {
         Values = new(Values, StringComparer.Ordinal),
+        Data = new(Data, StringComparer.Ordinal),
         Held = new(Held),
         Shares = new(Shares),
         Evidence = Evidence,

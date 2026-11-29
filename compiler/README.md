@@ -30,7 +30,7 @@ where a delivery actually occurs.
 | `run <file>` | Checks the program and executes it against its starting evidence. Prints the live verdict and any separate recovery verdict. |
 | `run --input path=value <file>` | Supplies a declared observation; repeat for additional inputs. |
 | `run --no-prompt <file>` | Runs without asking for missing observations. |
-| `run --detailed <file>` | JSON: verdict, state, facts, relationships, events, and any recovery. Known state values are strings, including numbers; an unassigned slot or omitted input appears as `null`. |
+| `run --detailed <file>` | JSON: verdict, state, facts, relationships, events, and any recovery. Lists and sets appear as arrays, records as objects, and scalar values (including numbers) as strings. An unassigned slot or omitted input appears as `null`. |
 | `run --detailed-full <file>` | Detailed JSON plus separate results for rehearsals, including failed ones. |
 | `run --trace <file>` | Writes an execution trace and evidence for checks to stderr. |
 | `ast <file>` | Prints the parsed program for debugging. |

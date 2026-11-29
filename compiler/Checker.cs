@@ -2,7 +2,8 @@ namespace WorldExecuteMe.Compiler;
 
 public sealed record Rule(Signature Signature, Fact[] Premises, Fact Conclusion);
 public sealed record CheckedModule(Module Module, Dictionary<string, CellStmt> Cells,
-    Dictionary<string, ActionStmt> Actions, List<Rule> Rules, Relations Relations, List<string> ProvenTheorems);
+    Dictionary<string, ActionStmt> Actions, List<Rule> Rules, Relations Relations, List<string> ProvenTheorems,
+    RecordSchemas Records);
 
 public sealed class Checker(Diagnostics diagnostics)
 {
@@ -15,6 +16,7 @@ public sealed class Checker(Diagnostics diagnostics)
     private readonly HashSet<Fact> givens = [];
     private readonly Relations relations = new();
     private readonly HashSet<string> theoremNames = [];
+    private readonly RecordSchemas records = new();
 
     public static CheckedModule Check(Module module, Diagnostics diagnostics) =>
         new Checker(diagnostics).Check(module);
@@ -49,12 +51,16 @@ public sealed class Checker(Diagnostics diagnostics)
                     }
                     continue;
                 }
-                if (declaration is not (GivenStmt or TupleStmt or RuleStmt or CellStmt or ActionStmt or RelationStmt or TheoremStmt))
+                if (declaration is not (GivenStmt or TupleStmt or RuleStmt or CellStmt or ActionStmt or RelationStmt or TheoremStmt or RecordStmt))
                     Error(declaration.At, "a world definition contains only declarations");
                 expanded.Add(declaration);
             }
         }
         module = new Module(expanded);
+        foreach (var record in module.Body.OfType<RecordStmt>())
+            DeclareRecord(record);
+        foreach (var field in module.Body.OfType<RecordStmt>().SelectMany(record => record.Body.OfType<RecordFieldStmt>()))
+            CheckType(field.Type, field.At);
         foreach (var statement in module.Body)
         {
             switch (statement)
@@ -78,6 +84,7 @@ public sealed class Checker(Diagnostics diagnostics)
             {
                 case CellStmt:
                 case RelationStmt:
+                case RecordStmt:
                     break;
                 case TupleStmt tuple:
                     relations.Validate(tuple.Tuple, tuple.At, diagnostics);
@@ -122,7 +129,37 @@ public sealed class Checker(Diagnostics diagnostics)
                     proven.Add(theorem.Signature.Name);
             }
         }
-        return new CheckedModule(module, cells, actions, rules, relations, proven);
+        return new CheckedModule(module, cells, actions, rules, relations, proven, records);
+    }
+
+    private void DeclareRecord(RecordStmt record)
+    {
+        Dictionary<string, ItemType> fields = new(StringComparer.Ordinal);
+        if (!records.TryAdd(record.Name, fields))
+            Error(record.At, $"duplicate record '{record.Name}'");
+        foreach (var statement in record.Body)
+        {
+            if (statement is not RecordFieldStmt field)
+                Error(statement.At, "a record declaration contains only typed fields");
+            else if (!fields.TryAdd(field.Name, field.Type))
+                Error(field.At, $"duplicate field '{field.Name}' in {record.Name}");
+        }
+    }
+
+    private void CheckType(ItemType type, Source at)
+    {
+        switch (type)
+        {
+            case RecordItemType record when !records.ContainsKey(record.Name):
+                Error(at, $"unknown record type '{record.Name}'");
+                break;
+            case ListType list:
+                CheckType(list.Element, at);
+                break;
+            case ScalarItemType scalar when scalar.Domain.Distinct().Count() != scalar.Domain.Length:
+                Error(at, $"duplicate value in item domain '{scalar}'");
+                break;
+        }
     }
 
     private void CheckTheorem(TheoremStmt theorem)
@@ -163,6 +200,12 @@ public sealed class Checker(Diagnostics diagnostics)
         if (cell.Initial is { } initial && !cell.StartsUnknown && !cell.Accepts(initial))
         {
             Error(cell.At, $"initial value '{initial}' is outside the domain of '{cell.Path}'");
+        }
+        if (cell.DataType is { } type)
+        {
+            CheckType(type, cell.At);
+            if (cell.InitialData is { } value && type.Rejection(value, records, null) is { } reason)
+                Error(cell.At, $"initial value of '{cell.Path}': {reason}");
         }
     }
 
@@ -248,12 +291,13 @@ public sealed class Checker(Diagnostics diagnostics)
         }
     }
 
-    private void CheckLive(Stmt statement, bool timelineEnd = false)
+    private void CheckLive(Stmt statement, bool timelineEnd = false, HashSet<string>? locals = null)
     {
+        var parameters = locals ?? NoParameters;
         switch (statement)
         {
             case ClaimStmt claim:
-                CheckCondition(claim.Condition, claim.At, NoParameters, null);
+                CheckCondition(claim.Condition, claim.At, parameters, null);
                 break;
             case RecoverStmt recovery:
                 if (!timelineEnd)
@@ -262,39 +306,49 @@ public sealed class Checker(Diagnostics diagnostics)
                 }
                 foreach (var child in recovery.Body)
                 {
-                    CheckLive(child);
+                    CheckLive(child, locals: parameters);
                 }
                 break;
             case WhenStmt gate:
-                CheckCondition(gate.Condition, gate.At, NoParameters, null);
+                CheckCondition(gate.Condition, gate.At, parameters, null);
                 foreach (var child in gate.Body)
                 {
-                    CheckLive(child);
+                    CheckLive(child, locals: parameters);
                 }
                 break;
             case SupposeStmt suppose:
-                CheckFact(suppose.Premise, suppose.At, NoParameters, NoParameters);
-                if (cells.ContainsKey(suppose.Premise.Subject) && suppose.Premise.Negated)
+                CheckFact(suppose.Premise, suppose.At, parameters, parameters);
+                if (!parameters.Contains(Names.Head(suppose.Premise.Subject)))
                 {
-                    Error(suppose.At, "'suppose' on a slot or input needs a concrete value");
+                    if (FindFieldType(suppose.Premise.Subject) is not null)
+                        Error(suppose.At, "a rehearsal premise cannot write a record field");
+                    else if (cells.ContainsKey(suppose.Premise.Subject) && suppose.Premise.Negated)
+                        Error(suppose.At, "'suppose' on a slot or input needs a concrete value");
                 }
                 foreach (var child in suppose.Body)
                 {
-                    CheckLive(child, ReferenceEquals(child, suppose.Body[^1]));
+                    CheckLive(child, ReferenceEquals(child, suppose.Body[^1]), parameters);
                 }
                 break;
             case RepeatStmt repeat:
                 foreach (var child in repeat.Body)
                 {
-                    CheckLive(child);
+                    CheckLive(child, locals: parameters);
                 }
                 break;
+            case ForStmt loop:
+                CheckCollectionPath(loop.Path, loop.At, parameters);
+                var loopParameters = new HashSet<string>(parameters) { loop.Variable };
+                foreach (var child in loop.Body)
+                    CheckLive(child, locals: loopParameters);
+                break;
             default:
-                if (!CheckEffect(statement, NoParameters, null))
+                if (!CheckEffect(statement, parameters, null))
                 {
                     Error(statement.At, statement switch
                     {
-                        RuleStmt or ActionStmt or GivenStmt or CellStmt => "declarations belong at the top level",
+                        RuleStmt or ActionStmt or GivenStmt or CellStmt or RecordStmt => "declarations belong at the top level",
+                        RecordFieldStmt => "a typed field belongs inside a record declaration",
                         ImplicationStmt => "an implication belongs inside a rule",
                         RequiresStmt => "'requires' belongs inside an action",
                         _ => "unexpected statement",
@@ -308,6 +362,13 @@ public sealed class Checker(Diagnostics diagnostics)
     {
         switch (statement)
         {
+            case ForStmt loop:
+                CheckCollectionPath(loop.Path, loop.At, parameters);
+                var loopParameters = new HashSet<string>(parameters) { loop.Variable };
+                foreach (var child in loop.Body)
+                    if (!CheckEffect(child, loopParameters, called))
+                        Error(child.At, "expected an action effect inside 'for'");
+                return true;
             case WhenStmt guard when called is not null:
                 CheckCondition(guard.Condition, guard.At, parameters, called);
                 foreach (var child in guard.Body)
@@ -324,6 +385,14 @@ public sealed class Checker(Diagnostics diagnostics)
                     && (!cells.TryGetValue(set.Path, out var target) || target.IsInput || target.Numeric == NumericKind.None))
                     Error(set.At, $"'{set.Path}' is not a mutable numeric slot");
                 CheckNumericExpression(set.Value, set.At, parameters);
+                return true;
+            case SetDataStmt set:
+                if (parameters.Contains(Names.Head(set.Path))) return true;
+                if (!cells.TryGetValue(set.Path, out var dataCell) || dataCell.DataType is not { } type)
+                    Error(set.At, $"'{set.Path}' is not a record or collection slot");
+                else if (type.Rejection(set.Value, records, null,
+                             path => parameters.Contains(Names.Head(path)) || FindFieldType(path) is not null) is { } reason)
+                    Error(set.At, $"'{set.Path}': {reason}");
                 return true;
             case RaiseStmt raise:
                 if (raise.Guard is not null)
@@ -374,6 +443,13 @@ public sealed class Checker(Diagnostics diagnostics)
             }
             else if (test is TupleTest tuple)
                 relations.Validate(tuple.Tuple, at, diagnostics);
+            else if (test is MembershipTest membership)
+                CheckCollectionPath(membership.Path, at, parameters);
+            else if (test is QuantifiedTest quantified)
+            {
+                CheckCollectionPath(quantified.Path, at, parameters);
+                CheckCondition(quantified.Body, at, new HashSet<string>(parameters) { quantified.Variable }, called);
+            }
             else if (test is ComparisonTest comparison)
             {
                 CheckNumericExpression(comparison.Left, at, parameters);
@@ -384,14 +460,36 @@ public sealed class Checker(Diagnostics diagnostics)
         }
     }
 
+    private void CheckCollectionPath(string path, Source at, HashSet<string> parameters)
+    {
+        if (!parameters.Contains(Names.Head(path))
+            && (cells.GetValueOrDefault(path)?.DataType ?? FindFieldType(path)) is not ListType)
+            Error(at, $"'{path}' is not a collection slot or field");
+    }
+
+    private ItemType? FindFieldType(string path)
+    {
+        var dot = path.LastIndexOf('.');
+        if (dot < 0 || cells.ContainsKey(path)) return null;
+        var parent = path[..dot];
+        return records.Field(cells.GetValueOrDefault(parent)?.DataType ?? FindFieldType(parent), path[(dot + 1)..]);
+    }
+
     private void CheckNumericExpression(NumericExpression expression, Source at, HashSet<string> parameters)
     {
         switch (expression)
         {
+            case ListLength length:
+                CheckCollectionPath(length.Path, at, parameters);
+                break;
             case NumericReference reference when !parameters.Contains(Names.Head(reference.Path)):
-                if (!cells.TryGetValue(reference.Path, out var cell)
-                    || (cell.Numeric == NumericKind.None && !cell.Domain.All(v => Names.NumberKind(v) != NumericKind.None)))
-                    Error(at, $"'{reference.Path}' is not a numeric slot or input");
+                if (cells.TryGetValue(reference.Path, out var cell)
+                    ? cell.DataType is not null
+                        || (cell.Numeric == NumericKind.None && !cell.Domain.All(v => Names.NumberKind(v) != NumericKind.None))
+                    : FindFieldType(reference.Path) is not ScalarItemType scalar
+                        || (!(scalar.Domain is ["int"] or ["float"])
+                            && !scalar.Domain.All(v => Names.NumberKind(v) != NumericKind.None)))
+                    Error(at, $"'{reference.Path}' is not a numeric slot, input, or field");
                 break;
             case NumericSum sum:
                 CheckNumericExpression(sum.First, at, parameters);
@@ -423,7 +521,10 @@ public sealed class Checker(Diagnostics diagnostics)
 
     private void CheckOrdinaryFact(Fact fact, Source at, HashSet<string> subjectParameters)
     {
-        if (!subjectParameters.Contains(Names.Head(fact.Subject)) && cells.ContainsKey(fact.Subject))
+        if (subjectParameters.Contains(Names.Head(fact.Subject))) return;
+        if (FindFieldType(fact.Subject) is not null)
+            Error(at, $"facts cannot write record field '{fact.Subject}'");
+        else if (cells.ContainsKey(fact.Subject))
         {
             Error(at, $"facts cannot write slot or input '{fact.Subject}'");
         }
@@ -431,7 +532,16 @@ public sealed class Checker(Diagnostics diagnostics)
 
     private void CheckFact(Fact fact, Source at, HashSet<string> subjectParameters, HashSet<string> valueParameters)
     {
-        if (subjectParameters.Contains(Names.Head(fact.Subject)) || !cells.TryGetValue(fact.Subject, out var cell))
+        if (subjectParameters.Contains(Names.Head(fact.Subject))) return;
+        if (FindFieldType(fact.Subject) is ScalarItemType scalar)
+        {
+            if (fact.Relation != Relation.Is)
+                Error(at, $"use 'is' to test record field '{fact.Subject}'");
+            else if (scalar.Rejection(new AtomItem(fact.Value), records, null, valueParameters.Contains) is { } reason)
+                Error(at, $"'{fact.Subject}': {reason}");
+            return;
+        }
+        if (!cells.TryGetValue(fact.Subject, out var cell))
         {
             return;
         }

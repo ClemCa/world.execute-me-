@@ -325,8 +325,9 @@ internal static class Program
             return description;
         }
 
-        Dictionary<string, string?> State(World world) => module.Cells.Keys.Order(StringComparer.Ordinal)
-            .ToDictionary(path => path, path => world.Values.GetValueOrDefault(path), StringComparer.Ordinal);
+        Dictionary<string, object?> State(World world) => module.Cells.Keys.Order(StringComparer.Ordinal)
+            .ToDictionary(path => path, path => world.Data.GetValueOrDefault(path)?.ForJson()
+                ?? world.Values.GetValueOrDefault(path), StringComparer.Ordinal);
 
         IEnumerable<string> Truths(World world) => world.Evidence.Keys.Where(fact => !module.Cells.ContainsKey(fact.Subject))
             .Select(fact => fact.ToString()).Order(StringComparer.Ordinal);

@@ -177,6 +177,112 @@ Arithmetic expressions are runtime-only. Rules and theorems still use their
 existing fact and relation syntax. See the runnable
 [`examples/budget.world`](examples/budget.world).
 
+### Lists and sets
+
+Lists keep their order and duplicates. Sets keep one copy of each value,
+including nested values: lists compare by their ordered items, and sets compare
+by their members. Use `set` to replace a whole collection, `length(...)` to count
+its items, and `in` to prove membership. An unknown collection has no known
+length or members; `[]` and `{}` are known empty collections.
+
+```world
+slot currents: list<AC | DC> = [AC, DC, AC]
+slot readings: list<list<int>> = [[18, 21], [25]]
+slot modes: set<AC | DC> = {DC, AC, DC}
+claim(length(currents) == 3 and length(modes) == 2 and DC in modes)
+set currents = [DC]
+```
+
+An integer range `0..10` is shorthand for `[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]`.
+The start is included and the end is excluded. Negative bounds work; if the
+end is at or below the start, the list is empty. A range can appear wherever
+a list literal can and can contain up to 100,000 items.
+
+Use `list<is fire>` or `set<is fire>` for subjects that are fire, and
+`list<has fire>` or `set<has fire>` for subjects that have fire. A plain item
+type such as `fire` accepts only the literal `fire`. A collection does not
+establish evidence for its members. That evidence must already hold
+when you store them, and it must still hold after each standalone effect or
+committed action. A rehearsal checks the same requirement against its own
+evidence, including its premise.
+
+```world
+slot torch.state: lit | out = lit
+rule flame(x):
+    x.state is lit => x has fire
+
+slot fires: list<has fire> = [torch]
+
+action put_out_torch():
+    switch torch.state from lit to out
+    set fires = []
+
+put_out_torch()
+claim(length(fires) == 0)
+```
+
+The action succeeds because it removes the torch from the list before it
+commits. Switching the torch off on its own would raise `list_invalidated()`
+and leave the last valid state intact. `can(...)` reports the action as
+infeasible if it would raise that exception. Use `recover list_invalidated():`
+to handle it in the affected timeline.
+
+### Enumeration
+
+```world
+slot readings: list<int> = [18, 21, 18]
+claim(all(value in readings: value > 0) and any(value in readings: value == 21))
+
+for value in readings:
+    emit measured(value)
+```
+
+`for` takes its items at entry and runs the body in the current timeline.
+Lists visit items in order, including duplicates. Sets visit each member once
+in a deterministic order; that order is not part of the set's value.
+Replacing the collection in the body does not change the remaining visits.
+Inside an action, loop effects commit with the rest of the action.
+
+`all` and `any` test a condition with the item bound locally. They do not commit
+effects. An empty collection proves `all` and does not prove `any`. An unknown
+collection proves neither, and a `for` over it ends the current execution as
+unproven. A nested collection bound to an item can itself be used with `for`,
+`all`, `any`, `in`, and `length(...)`.
+
+### Named records
+
+```world
+record Reading:
+    amps: int
+    mode: AC | DC
+    source: has fire
+
+given torch has fire
+slot latest: record Reading = Reading{amps: 12, mode: AC, source: torch}
+slot archive: set<record Reading> = {Reading{mode: DC, source: torch, amps: 8}}
+
+claim(latest.amps == 12 and latest.mode is AC and latest.source has fire)
+set latest = Reading{amps: 8, mode: DC, source: torch}
+claim(Reading{source: torch, amps: 8, mode: DC} in archive)
+```
+
+Declare records at the top level or inside `world`. Fields can be scalar
+domains, evidence types, lists, sets, or other named records. A literal must
+name its type and provide each field exactly once. Field order does not affect
+equality; records with different type names are distinct. A record slot can
+start `unknown`. Assign a whole record with `set`; individual fields are
+read-only.
+
+Read fields using dotted paths, including on records bound by `for`, `all`, or
+`any`. Use scalar fields in runtime claims and arithmetic, collection fields
+in collection operations, and evidence fields as subjects in runtime claims.
+An unknown field value does not prove either a positive or a negative claim.
+
+Evidence fields must remain supported at every commit, including inside nested
+values. Invalidation rolls back the effect and raises `record_invalidated()`
+for a record slot or `list_invalidated()` for a list or set slot. Detailed
+output represents records as JSON objects.
+
 ### Transfers
 
 Built-in transfers name their payload at the point of use:

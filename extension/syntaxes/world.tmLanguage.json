@@ -38,7 +38,7 @@
       "patterns": [
         {
           "name": "keyword.control.world",
-          "match": "\\b(?:when|suppose|repeat|recover)\\b"
+          "match": "\\b(?:when|suppose|repeat|recover|for)\\b"
         }
       ]
     },
@@ -46,12 +46,16 @@
       "patterns": [
         {
           "name": "storage.type.world",
-          "match": "\\b(?:world|entity|relation|theorem|given|slot|input|rule|action)\\b"
+          "match": "\\b(?:world|entity|record|relation|theorem|given|slot|input|rule|action)\\b"
         }
       ]
     },
     "directives": {
       "patterns": [
+        {
+          "name": "storage.type.collection.world",
+          "match": "\\b(?:list|set)\\b(?=\\s*<)"
+        },
         {
           "name": "keyword.other.directive.world",
           "match": "\\b(?:cases|prove|some|where|add|remove|requires|switch|set|from|to|emit|raise)\\b"
@@ -62,7 +66,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.world",
-          "match": "\\b(?:exists|claim|can|raised)\\b(?=\\s*\\()"
+          "match": "\\b(?:exists|claim|can|raised|all|any|length)\\b(?=\\s*\\()"
         }
       ]
     },
@@ -70,7 +74,7 @@
       "patterns": [
         {
           "name": "keyword.operator.predicate.world",
-          "match": "\\b(?:is|has)\\b"
+          "match": "\\b(?:is|has|in)\\b"
         }
       ]
     },
@@ -92,6 +96,10 @@
     },
     "operators": {
       "patterns": [
+        {
+          "name": "keyword.operator.range.world",
+          "match": "\\.\\."
+        },
         {
           "name": "keyword.operator.implication.world",
           "match": "=>"
@@ -116,6 +124,10 @@
     },
     "punctuation": {
       "patterns": [
+        {
+          "name": "punctuation.section.collection.world",
+          "match": "[\\[\\]{}]"
+        },
         {
           "name": "punctuation.section.parens.begin.world",
           "match": "\\("
