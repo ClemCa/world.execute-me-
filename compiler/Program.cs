@@ -260,7 +260,7 @@ internal static class Program
             }
             while (true)
             {
-                Console.Error.Write($"{cell.Path} ({string.Join(" | ", cell.Domain)}; Enter to skip): ");
+                Console.Error.Write($"{cell.Path} ({cell.DomainLabel}; Enter to skip): ");
                 var line = Console.ReadLine();
                 if (line is null)
                 {
@@ -284,12 +284,12 @@ internal static class Program
 
     private static string? ValidateInput(CellStmt cell, string answer)
     {
-        var value = answer.All(char.IsAsciiDigit) ? Names.Number(answer) : answer;
-        if (cell.Domain.Contains(value))
+        var value = Names.NumberKind(answer) != NumericKind.None ? Names.Number(answer) : answer;
+        if (cell.Accepts(value))
         {
             return value;
         }
-        Console.Error.WriteLine($"'{value}' is outside the domain of '{cell.Path}' ({string.Join(" | ", cell.Domain)})");
+        Console.Error.WriteLine($"'{value}' is outside the domain of '{cell.Path}' ({cell.DomainLabel})");
         return null;
     }
 

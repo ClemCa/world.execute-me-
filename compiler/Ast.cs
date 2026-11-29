@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace WorldExecuteMe.Compiler;
 
 public sealed record Module(List<Stmt> Body);
@@ -16,10 +19,20 @@ public sealed record TheoremStmt(Source At, Signature Signature, List<Stmt> Body
 public sealed record ProveStmt(Source At, Call Goal, string? Witness) : Stmt(At);
 public sealed record CasesStmt(Source At, string Parameter, string[] Domain) : Stmt(At);
 public sealed record GivenStmt(Source At, Fact Fact) : Stmt(At);
-public sealed record CellStmt(Source At, string Path, string[] Domain, string? Initial) : Stmt(At)
+public enum NumericKind { None, Integer, Float }
+
+public sealed record CellStmt(Source At, string Path, string[] Domain, string? Initial, NumericKind Numeric) : Stmt(At)
 {
     public bool IsInput => Initial is null;
     public bool StartsUnknown => Initial == "unknown" && !Domain.Contains("unknown");
+    public string DomainLabel => Numeric switch
+    {
+        NumericKind.Integer => "int",
+        NumericKind.Float => "float",
+        _ => string.Join(" | ", Domain),
+    };
+    public bool Accepts(string value) => Numeric == NumericKind.None
+        ? Domain.Contains(value) : Names.NumberKind(value) == Numeric;
 }
 
 public sealed record RuleStmt(Source At, Signature Signature, List<Stmt> Body) : Stmt(At);
@@ -31,6 +44,7 @@ public sealed record WhenStmt(Source At, Condition Condition, List<Stmt> Body) :
 public sealed record SupposeStmt(Source At, Fact Premise, List<Stmt> Body) : Stmt(At);
 public sealed record RepeatStmt(Source At, int Count, List<Stmt> Body) : Stmt(At);
 public sealed record SwitchStmt(Source At, string Path, string From, string To) : Stmt(At);
+public sealed record SetStmt(Source At, string Path, NumericExpression Value) : Stmt(At);
 public sealed record EmitStmt(Source At, Call Event) : Stmt(At);
 public sealed record RaiseStmt(Source At, Call Reason, Condition? Guard) : Stmt(At);
 public sealed record RecoverStmt(Source At, Call Reason, List<Stmt> Body) : Stmt(At);
@@ -58,6 +72,28 @@ public sealed record Condition(Test[][] Alternatives)
 }
 
 public abstract record Test;
+public sealed record ComparisonTest(NumericExpression Left, string Operator, NumericExpression Right,
+    NumericExpression? Tolerance = null) : Test
+{
+    public override string ToString() => $"{Left} {Operator} {Right}"
+        + (Tolerance is null ? "" : $" +- {Tolerance}");
+}
+
+public abstract record NumericExpression;
+public sealed record NumericLiteral(string Value) : NumericExpression
+{
+    public override string ToString() => Value;
+}
+public sealed record NumericReference(string Path) : NumericExpression
+{
+    public override string ToString() => Path;
+}
+public sealed record NumericSum(NumericExpression First, (string Operator, NumericExpression Operand)[] Rest)
+    : NumericExpression
+{
+    public override string ToString() => $"({First}{string.Concat(Rest.Select(t => $" {t.Operator} {t.Operand}"))})";
+}
+
 public sealed record TupleTest(Call Tuple) : Test
 {
     public override string ToString() => Tuple.ToString();
@@ -108,11 +144,39 @@ internal static class Names
 
     // Source values are already checked by the grammar; a value substituted
     // into a name position must not be a number.
-    public static bool IsName(string value) => !char.IsAsciiDigit(value[0]);
+    public static bool IsName(string value) => value[0] != '-' && !char.IsAsciiDigit(value[0]);
+
+    public static bool IsInteger(string value)
+    {
+        var digits = value.AsSpan();
+        if (!digits.IsEmpty && digits[0] == '-') digits = digits[1..];
+        return !digits.IsEmpty && digits.IndexOfAnyExceptInRange('0', '9') < 0;
+    }
+
+    private static readonly Regex FloatLiteral = new(@"\A-?[0-9]+(?:\.[0-9]+(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)\z");
+
+    public static NumericKind NumberKind(string value) => IsInteger(value) ? NumericKind.Integer
+        : FloatLiteral.IsMatch(value) && TryFloat(value, out _) ? NumericKind.Float : NumericKind.None;
+
+    public static bool TryFloat(string text, out double value) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+
+    public static string Float(double value)
+    {
+        if (value == 0) return "0.0";
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        return text.Contains('.') || text.Contains('E') ? text : text + ".0";
+    }
 
     public static string Number(string text)
     {
-        var digits = text.TrimStart('0');
-        return digits.Length == 0 ? "0" : digits;
+        if (!IsInteger(text))
+        {
+            if (TryFloat(text, out var value)) return Float(value);
+            throw new InvalidOperationException($"'{text}' is outside the finite float range");
+        }
+        var negative = text[0] == '-';
+        var digits = (negative ? text[1..] : text).TrimStart('0');
+        return digits.Length == 0 ? "0" : negative ? "-" + digits : digits;
     }
 }

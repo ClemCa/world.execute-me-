@@ -35,7 +35,7 @@ internal static class ActionTermination
             {
                 switch (stmt)
                 {
-                    case SwitchStmt change:
+                    case SwitchStmt change when cells.TryGetValue(change.Path, out var slot) && slot.Numeric == NumericKind.None:
                         paths.Add(change.Path);
                         break;
                     case InvokeStmt { Term: Call call }:
@@ -56,7 +56,8 @@ internal static class ActionTermination
         {
             foreach (var test in condition.Alternatives.SelectMany(c => c))
             {
-                if (test is not FactTest f || !cells.TryGetValue(f.Fact.Subject, out var slot) || slot.IsInput)
+                if (test is not FactTest f || !cells.TryGetValue(f.Fact.Subject, out var slot)
+                    || slot.IsInput || slot.Numeric != NumericKind.None)
                     return false;
                 paths.Add(f.Fact.Subject);
             }
@@ -163,7 +164,7 @@ internal static class ActionTermination
                         break;
                     case WhenStmt gate when NoProbe(gate.Condition) && Walk(gate.Body, decreased, edges):
                     case RequiresStmt requirement when NoProbe(requirement.Condition):
-                    case EmitStmt or SwitchStmt:
+                    case EmitStmt or SwitchStmt or SetStmt:
                         break;
                     default:
                         return false;

@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Numerics;
+
 namespace WorldExecuteMe.Compiler;
 
 internal enum Verdict { True, False, Error, Unproven }
@@ -19,6 +22,7 @@ internal sealed class Execution(int id, int? parent, Fact? premise, World world)
 
 internal sealed class Evaluator(CheckedModule module, bool trace)
 {
+    private static readonly double FloatEpsilon = double.BitIncrement(1.0) - 1.0;
     private static readonly IReadOnlyDictionary<string, string> NoBindings = new Dictionary<string, string>();
     private readonly List<string> traceEntries = [];
     private readonly List<Execution> rehearsals = [];
@@ -170,6 +174,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
     {
         InvokeStmt invoke => Perform(invoke.Term, invoke.At, world, bindings, staged),
         SwitchStmt change => Switch(change, world, bindings, staged),
+        SetStmt set => Set(set, world, bindings, staged),
         EmitStmt emit => Emit(emit, bindings, staged),
         ChangeTupleStmt change => world.ChangeTuple(Relations.Substitute(change.Tuple, bindings), change.Add)
             ? null : Error(change.At, $"no direct evidence for {Relations.Substitute(change.Tuple, bindings)}"),
@@ -218,7 +223,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         {
             return Error(change.At, $"'{path}' is not a mutable slot");
         }
-        if ((!cell.Domain.Contains(from) && !(cell.StartsUnknown && from == "unknown")) || !cell.Domain.Contains(to))
+        if ((!cell.Accepts(from) && !(cell.StartsUnknown && from == "unknown")) || !cell.Accepts(to))
         {
             return Error(change.At, $"switch values must belong to the domain of '{path}'");
         }
@@ -227,12 +232,30 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         {
             return Error(change.At, $"cannot switch '{path}' from {from}: current value is {current}");
         }
-        world.Values[path] = to;
+        return WriteSlot(change.At, path, to, $"switch {path} from {from} to {to}", world, staged);
+    }
+
+    private Failure? Set(SetStmt set, World world, IReadOnlyDictionary<string, string> bindings, StagedEffects? staged)
+    {
+        var path = Names.ResolvePath(set.Path, bindings);
+        if (!module.Cells.TryGetValue(path, out var cell) || cell.IsInput || cell.Numeric == NumericKind.None)
+            return Error(set.At, $"'{path}' is not a mutable numeric slot");
+        if (EvaluateNumber(set.Value, world, bindings) is not { } value)
+            return Error(set.At, $"no finite numeric value for {set.Value}");
+        var text = value.FormatAs(cell.Numeric);
+        if (text is null)
+            return Error(set.At, $"cannot store {value} in '{path}' ({cell.DomainLabel})");
+        return WriteSlot(set.At, path, text, $"set {path} = {text}", world, staged);
+    }
+
+    private static Failure? WriteSlot(Source at, string path, string value, string trace, World world, StagedEffects? staged)
+    {
+        world.Values[path] = value;
         if (world.Refresh() is { } conflict)
         {
-            return Error(change.At, conflict);
+            return Error(at, conflict);
         }
-        staged?.Trace.Add($"switch {path} from {from} to {to}");
+        staged?.Trace.Add(trace);
         return null;
     }
 
@@ -360,11 +383,11 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
                 Subject = Names.ResolvePath(fact.Fact.Subject, bindings),
                 Value = Names.Resolve(fact.Fact.Value, bindings),
             };
-            if (world.Evidence.TryGetValue(resolved, out var support))
+            if (world.Support(resolved) is { } support)
             {
                 return (true, $"{resolved} ({support})");
             }
-            if (world.Evidence.ContainsKey(resolved.Opposite))
+            if (world.Support(resolved.Opposite) is not null)
             {
                 return (false, $"{resolved.Opposite} is proven, not {resolved}");
             }
@@ -382,9 +405,135 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             return world.CollapseReason?.Matches(reason) == true
                 ? (true, $"recovery evidence: {reason}") : (false, $"no recovery evidence for {reason}");
         }
+        if (test is ComparisonTest comparison)
+        {
+            if (EvaluateNumber(comparison.Left, world, bindings) is not { } left)
+                return (false, $"no finite numeric value for {comparison.Left}");
+            if (EvaluateNumber(comparison.Right, world, bindings) is not { } right)
+                return (false, $"no finite numeric value for {comparison.Right}");
+            if (comparison.Tolerance is { } toleranceExpression)
+            {
+                if (EvaluateNumber(toleranceExpression, world, bindings) is not { } tolerance)
+                    return (false, $"no finite numeric value for tolerance {toleranceExpression}");
+                if (tolerance.CompareTo(default) < 0)
+                    return (false, $"tolerance must be nonnegative, got {tolerance}");
+                return WithinTolerance(left, right, tolerance);
+            }
+            if (comparison.Operator == "~=")
+                return WithinTolerance(left, right, new NumericValue(null, FloatEpsilon));
+            var order = left.CompareTo(right);
+            var holds = comparison.Operator switch
+            {
+                "<" => order < 0,
+                "<=" => order <= 0,
+                ">" => order > 0,
+                ">=" => order >= 0,
+                "==" => order == 0,
+                "!=" => order != 0,
+                _ => throw new InvalidOperationException("unknown numeric comparison"),
+            };
+            return (holds, $"{left} {comparison.Operator} {right} ({(holds ? "holds" : "does not hold")})");
+        }
         var can = (CanTest)test;
         var failure = Perform(can.Term, default, world.Fork(), bindings, null);
         return failure is null ? (true, $"{can} is feasible") : (false, failure.Message);
+    }
+
+    private static (bool Proven, string Reason) WithinTolerance(NumericValue left, NumericValue right,
+        NumericValue tolerance)
+    {
+        var holds = left.IsWithin(right, tolerance);
+        return (holds, $"{left} == {right} +- {tolerance} ({(holds ? "holds" : "does not hold")})");
+    }
+
+    private static NumericValue? EvaluateNumber(NumericExpression expression, World world,
+        IReadOnlyDictionary<string, string> bindings)
+    {
+        switch (expression)
+        {
+            case NumericLiteral literal:
+                return NumericValue.Parse(literal.Value);
+            case NumericReference reference:
+                var text = bindings.GetValueOrDefault(reference.Path)
+                    ?? world.Values.GetValueOrDefault(Names.ResolvePath(reference.Path, bindings));
+                return text is null ? null : NumericValue.Parse(text);
+            case NumericSum sum:
+                if (EvaluateNumber(sum.First, world, bindings) is not { } total) return null;
+                foreach (var (op, operand) in sum.Rest)
+                {
+                    if (EvaluateNumber(operand, world, bindings) is not { } value
+                        || total.Combine(value, op) is not { } combined) return null;
+                    total = combined;
+                }
+                return total;
+            default:
+                throw new InvalidOperationException("unknown numeric expression");
+        }
+    }
+
+    private readonly record struct NumericValue(BigInteger? Integer, double Float)
+    {
+        public static NumericValue? Parse(string text) => Names.NumberKind(text) switch
+        {
+            NumericKind.Integer => new(BigInteger.Parse(text, CultureInfo.InvariantCulture), 0),
+            NumericKind.Float => new(null, double.Parse(text, CultureInfo.InvariantCulture)),
+            _ => null,
+        };
+
+        public override string ToString() => Integer?.ToString(CultureInfo.InvariantCulture) ?? Names.Float(Float);
+
+        private double AsFloat() => Integer is { } exact
+            ? double.Parse(exact.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : Float;
+
+        public string? FormatAs(NumericKind kind)
+        {
+            if (kind == NumericKind.Integer) return Integer?.ToString(CultureInfo.InvariantCulture);
+            var approximate = AsFloat();
+            return double.IsFinite(approximate) ? Names.Float(approximate) : null;
+        }
+
+        public NumericValue? Combine(NumericValue other, string op)
+        {
+            if (Integer is { } left && other.Integer is { } right)
+                return new(op == "+" ? left + right : left - right, 0);
+            var x = AsFloat();
+            var y = other.AsFloat();
+            if (!double.IsFinite(x) || !double.IsFinite(y)) return null;
+            var result = op == "+" ? x + y : x - y;
+            return double.IsFinite(result) ? new(null, result) : null;
+        }
+
+        public int CompareTo(NumericValue other)
+        {
+            if (Integer is { } left)
+                return other.Integer is { } right ? left.CompareTo(right) : CompareMixed(left, other.Float);
+            return other.Integer is { } exact ? -CompareMixed(exact, Float) : Float.CompareTo(other.Float);
+        }
+
+        public bool IsWithin(NumericValue other, NumericValue tolerance) =>
+            BigInteger.Abs(BinaryUnits() - other.BinaryUnits()) <= tolerance.BinaryUnits();
+
+        // Measure in units of the smallest positive binary64 value (2^-1074).
+        // The distance stays exact even for mixed types and cannot overflow.
+        private BigInteger BinaryUnits()
+        {
+            if (Integer is { } exact) return exact << 1074;
+            var bits = BitConverter.DoubleToUInt64Bits(Float);
+            var exponent = (int)((bits >> 52) & 0x7ff);
+            var fraction = bits & ((1UL << 52) - 1);
+            BigInteger units = exponent == 0
+                ? new BigInteger(fraction)
+                : new BigInteger(fraction | (1UL << 52)) << (exponent - 1);
+            return Float < 0 ? -units : units;
+        }
+
+        private static int CompareMixed(BigInteger integer, double approximate)
+        {
+            // Compare the represented float without rounding the integer to binary64.
+            var whole = Math.Truncate(approximate);
+            var order = integer.CompareTo(new BigInteger(whole));
+            return order != 0 ? order : whole.CompareTo(approximate);
+        }
     }
 
     private static Call ResolveCall(Call call, IReadOnlyDictionary<string, string> bindings) =>

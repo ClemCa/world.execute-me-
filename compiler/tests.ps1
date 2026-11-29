@@ -308,6 +308,101 @@ suppose i.literal is F:
     [void](Invoke-Wec 1 @('run', $file))
     Write-Program "slot x: A | B = unknown`nswitch x from A to unknown"
     [void](Invoke-Wec 1 @('check', $file))
+
+    Write-Program @'
+input change: int
+slot account.balance: int = unknown
+slot fee: 0 | 3 = 3
+
+rule nonzero(owner):
+    owner.balance is not 0 => owner has funds
+
+action credit(owner, bonus):
+    requires bonus >= 0
+    set owner.balance = change + (bonus - fee)
+
+when account.balance != 0:
+    emit invented()
+claim(can(credit(account, 100000000000000000000)))
+when account.balance != 0:
+    emit leaked()
+credit(account, 100000000000000000000)
+claim(account.balance == 99999999999999999995 and account.balance is not 0 and account has funds)
+claim(9-3-2 == 4 and 2 < 3 and 3 <= 3 and 4 > 3)
+claim((9 - 3) - 2 == 4 and (1 + (2 + 3)) == 6)
+'@
+    $result = Invoke-Wec 0 @('run', '--detailed', '--input', 'change=-002', $file) | ConvertFrom-Json
+    Assert-World ($result.state.'account.balance' -eq '99999999999999999995' -and @($result.events).Count -eq 0) 'Integer arithmetic or unknown comparison failed.'
+    [void](Invoke-Wec 2 @('run', '--input', 'change=1.5', $file))
+    [void](Invoke-Wec 1 @('run', $file))
+
+    foreach ($bad in @(
+        "input x: int`nset x = 1",
+        "slot x: A | B = A`nclaim(x > 0)",
+        "slot x: int = 0`naction cycle():`n    set x = x + 1`n    cycle()"
+    )) {
+        Write-Program $bad
+        [void](Invoke-Wec 1 @('check', $file))
+    }
+
+    Write-Program @'
+slot x: int = 0
+input delta: int
+action adjust():
+    set x = 1
+    emit pending()
+    set x = x + delta
+adjust()
+'@
+    $result = Invoke-Wec 1 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World ($result.state.x -eq '0' -and @($result.events).Count -eq 0) 'Failed arithmetic did not roll back its action.'
+
+    Write-Program @'
+input offset: float
+slot measured: float = unknown
+slot multiplier: int = 2
+action calibrate(base):
+    requires offset >= -1.25e-1
+    set measured = base + (multiplier + offset)
+calibrate(0.5)
+claim(measured == 2.625 and measured is 2.6250 and measured is not 3.0)
+claim(100000000000000000001 > 1e20 and -1.5 < -1 and 1 == 1.0)
+claim(0.1 + 0.2 != 0.3)
+switch measured from 2.625 to 3.0
+set measured = 4
+claim(measured is 4.0)
+'@
+    $result = Invoke-Wec 0 @('run', '--detailed', '--input', 'offset=1.25e-1', $file) | ConvertFrom-Json
+    Assert-World ($result.state.measured -ceq '4.0') 'Float state lost its type.'
+    foreach ($invalid in @('NaN', 'Infinity', '1e999')) {
+        [void](Invoke-Wec 2 @('run', '--input', "offset=$invalid", $file))
+    }
+    Write-Program 'claim(1e999 > 0)'
+    [void](Invoke-Wec 1 @('check', $file))
+    Write-Program "slot x: float = 1e308`nset x = x + 1e308"
+    $result = Invoke-Wec 1 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World ($result.state.x -eq '1E+308') 'Floating-point overflow changed the slot.'
+    Write-Program "slot x: int = 1`nset x = 2.0"
+    $result = Invoke-Wec 1 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World ($result.state.x -eq '1') 'Float was implicitly converted to int.'
+
+    Write-Program @'
+input missing: float
+slot tolerance: float = 0.25
+claim(0.1 + 0.2 == 0.3 +- 1e-10 and 0.1 + 0.2 ~= 0.3)
+claim(1.0 ~= 1.0000000000000002)
+claim(1.0 == 1.25 +-tolerance and 1 + -2 == -1 +- 0)
+claim(100000000000000000001 == 1e20 +- 1)
+claim(-1e308 == 1e308 +- (1e308 + 0.0) or 1 ~= 1)
+when 100000000000000000001 ~= 1e20 or 1 == 1 +- missing or 1 == 1 +- -1:
+    emit spurious()
+when -1e308 == 1e308 +- 1e308 or 1 == 1.25 +- 0.24999999999999997 or 1.0 ~= 1.0000000000000004:
+    emit spurious()
+'@
+    $result = Invoke-Wec 0 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World (@($result.events).Count -eq 0) 'Approximate equality used an invalid or insufficient tolerance.'
+    Write-Program 'claim(1 ~= 1 +- 0)'
+    [void](Invoke-Wec 1 @('check', $file))
     Write-Output 'World compiler regression tests passed.'
 } finally {
     Remove-Item -LiteralPath @($file, $stderr) -Force -ErrorAction SilentlyContinue

@@ -47,7 +47,7 @@ input you.presence: present | gone
 
 - `given` loads a starting fact. `is` describes something; `has` names a
   property. Neither is a statement you can execute later.
-- `slot` declares mutable state with a finite domain. The initializer chooses
+- `slot` declares mutable state with a domain. The initializer chooses
   its starting value, or `= unknown` leaves it unassigned if `unknown` is
   outside the domain. An unassigned slot provides no evidence for either
   `is F` or `is not F`. If the domain explicitly includes `unknown`, it is
@@ -108,6 +108,72 @@ those of nested calls. If it fails, none of those effects commit. `can(...)`
 tests whether an action or transfer would succeed in the current world
 without committing any changes or events. `emit` records an event such as
 `purr_for(i, you)`; it does not establish that `you` enjoyed it.
+
+### Arithmetic
+
+Use `int` as the entire domain of a slot or input to accept signed whole
+numbers of arbitrary size. An integer slot starts with a literal or `unknown`.
+Negative integer literals can also appear in finite domains and as action
+arguments.
+
+```world
+input price: int
+slot balance: int = 100
+
+action purchase():
+    requires price > 0 and balance >= price
+    set balance = balance - price
+
+when can(purchase()):
+    purchase()
+    claim(balance + price == 100)
+```
+
+Numeric expressions read numeric cells and action parameters. `+` and `-`
+have equal precedence and work left to right; parentheses change grouping.
+Compare expressions with `==`, `!=`, `<`, `<=`, `>`, or `>=` in `claim`, `when`,
+`requires`, and `raise ... when`. A comparison with a missing operand is
+unproven, even `!=`. `set path = expression` writes a numeric slot, including
+an unassigned one. Use `switch` when the update must also match a specific
+outgoing value.
+
+Use `float` for approximate quantities. Its literals use a decimal point or
+an exponent, such as `12.5`, `-0.25`, or `1e-3`. Use that spelling for initial
+values, input observations, `is` tests, and `switch` values on `float` cells.
+
+```world
+input offset: float
+slot measured: float = 12.5
+when offset >= -1.0 and offset <= 1.0:
+    set measured = measured + offset
+```
+
+`float` uses finite IEEE 754 binary64 values. Mixed addition and subtraction
+round the integer operand to binary64; integer-only calculations stay exact.
+Comparisons use the represented values without rounding an integer operand
+to float. For example, `1 == 1.0` holds, but `0.1 + 0.2 == 0.3` does not.
+`set` can round an integer result into a `float` slot; storing a float in an
+`int` slot fails. An overflowed expression fails a `set` and cannot establish
+a comparison. NaN and infinity are not accepted.
+
+Use approximate equality when rounding is expected:
+
+```world
+claim(0.1 + 0.2 == 0.3 +- 1e-10)
+claim(0.1 + 0.2 ~= 0.3)
+```
+
+Both test whether the absolute difference is **at most** the tolerance.
+`~=` uses binary64 machine epsilon: the gap between `1.0` and the next
+representable float (`2^-52`, about `2.22e-16`). This is an absolute tolerance;
+use `== … +- tolerance` when the units or scale call for a different tolerance.
+The tolerance can be an expression, and a missing
+or negative tolerance leaves the test unproven. Plain `==` is unchanged.
+`+-` is one operator; to add a negative number, write `+ -2`.
+
+Arithmetic expressions are runtime-only. Rules and theorems still use their
+existing fact and relation syntax. See the runnable
+[`examples/budget.world`](examples/budget.world).
 
 ### Transfers
 
@@ -301,7 +367,9 @@ The compiler can establish termination for two kinds of recursive actions:
   checked as a finite state machine. The checker explores each possible
   entry valuation of the referenced slots. Re-entering an active call with
   the same valuation indicates a conditional loop. A failed requirement or
-  switch stops that path; a false `when` skips its body.
+  switch stops that path; a false `when` skips its body. Numeric comparisons
+  and updates are outside this finite-slot check. An action using them can
+  still use tuple-consuming recursion if it satisfies that check.
 - **Tuple-consuming actions.** Every recursive cycle must pass a successful
   `remove` before descending, and no reachable action may `add` a tuple.
   Each such step reduces the number of direct tuples, regardless of how
@@ -318,9 +386,8 @@ the checker reports “termination not proved.”
   break.
 - `//` starts a comment. Names use ASCII letters, digits, and underscores and
   start with a letter or underscore. Keywords are reserved. Values are names or
-  non-negative integer literals (leading zeroes don't change the value).
-  There are no arithmetic expressions or numeric comparisons other than
-  equality and inequality. `repeat` takes a literal count from zero to
+   numeric literals (leading zeroes don't change the value).
+   `repeat` takes a literal count from zero to
   2,147,483,647.
 - Action and event arguments are positional. An action parameter can be used
   in an effect or as the first component of a path. Names such as `me`, `i`,

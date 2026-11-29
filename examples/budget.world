@@ -1,0 +1,14 @@
+// Run with --input price=35 to make a purchase from a balance of 100.
+input price: int
+slot balance: int = 100
+
+action purchase():
+    requires price > 0 and balance >= price
+    set balance = balance - price
+    emit purchased()
+
+when can(purchase()):
+    purchase()
+    claim(balance + price == 100)
+
+claim(balance >= 0)

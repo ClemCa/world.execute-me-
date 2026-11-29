@@ -94,7 +94,19 @@ internal sealed class World(CheckedModule module)
         return null;
     }
 
-    private static IEnumerable<Fact> Match(Rule rule, int index, Dictionary<string, string> bindings,
+    public string? Support(Fact fact) => Evidence.GetValueOrDefault(fact) ?? NumericNegation(fact);
+
+    // For numeric domains, establish only the unequal values that are queried.
+    private string? NumericNegation(Fact fact)
+    {
+        if (fact is { Relation: Relation.Is, Negated: true }
+            && module.Cells.TryGetValue(fact.Subject, out var cell) && cell.Numeric != NumericKind.None && cell.Accepts(fact.Value)
+            && Values.TryGetValue(fact.Subject, out var value) && value != fact.Value)
+            return $"{fact.Subject} is {value}";
+        return null;
+    }
+
+    private IEnumerable<Fact> Match(Rule rule, int index, Dictionary<string, string> bindings,
         HashSet<Fact> known, ILookup<(Relation, string, bool), Fact> byPredicate)
     {
         if (index == rule.Premises.Length)
@@ -107,7 +119,8 @@ internal sealed class World(CheckedModule module)
         var head = Names.Head(premise.Subject);
         if (!rule.Signature.Parameters.Contains(head) || bindings.ContainsKey(head))
         {
-            if (known.Contains(ResolveSubject(premise, bindings)))
+            var resolved = ResolveSubject(premise, bindings);
+            if (known.Contains(resolved) || NumericNegation(resolved) is not null)
             {
                 foreach (var fact in Match(rule, index + 1, bindings, known, byPredicate))
                 {
@@ -118,7 +131,13 @@ internal sealed class World(CheckedModule module)
         }
 
         var suffix = premise.Subject[head.Length..];
-        foreach (var candidate in byPredicate[(premise.Relation, premise.Value, premise.Negated)])
+        var candidates = byPredicate[(premise.Relation, premise.Value, premise.Negated)];
+        if (premise is { Relation: Relation.Is, Negated: true } && Names.NumberKind(premise.Value) != NumericKind.None)
+        {
+            candidates = candidates.Concat(Values.Keys.Select(path => premise with { Subject = path })
+                .Where(fact => NumericNegation(fact) is not null));
+        }
+        foreach (var candidate in candidates)
         {
             var subject = Names.Head(candidate.Subject);
             if (candidate.Subject[subject.Length..] != suffix)

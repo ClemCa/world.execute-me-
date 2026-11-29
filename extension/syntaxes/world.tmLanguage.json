@@ -30,7 +30,7 @@
       "patterns": [
         {
           "name": "constant.numeric.world",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b"
         }
       ]
     },
@@ -54,7 +54,7 @@
       "patterns": [
         {
           "name": "keyword.other.directive.world",
-          "match": "\\b(?:cases|prove|some|where|add|remove|requires|switch|from|to|emit|raise)\\b"
+          "match": "\\b(?:cases|prove|some|where|add|remove|requires|switch|set|from|to|emit|raise)\\b"
         }
       ]
     },
@@ -95,6 +95,18 @@
         {
           "name": "keyword.operator.implication.world",
           "match": "=>"
+        },
+        {
+          "match": "(?<=:)\\s*(int|float)\\b(?!\\s*\\|)",
+          "captures": { "1": { "name": "storage.type.numeric.world" } }
+        },
+        {
+          "name": "keyword.operator.comparison.world",
+          "match": "<=|>=|==|!=|~=|\\+-|[<>]"
+        },
+        {
+          "name": "keyword.operator.arithmetic.world",
+          "match": "[+-]"
         },
         {
           "name": "keyword.operator.assignment.world",

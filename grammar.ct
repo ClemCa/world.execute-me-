@@ -14,7 +14,12 @@
 $spacing: horizontal
 $comment:simple: //
 $word: (?!(?:action|and|can|carrying|claim|emit|from|give|given|grant|has|input|is|not|or|raise|raised|recover|repeat|requires|rule|share|slot|suppose|switch|to|when)(?![a-zA-Z0-9_]))[a-zA-Z_][a-zA-Z0-9_]*
-$number: [0-9]+(?![a-zA-Z0-9_])
+$number: -?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?![a-zA-Z0-9_.])
+$count: [0-9]+(?![a-zA-Z0-9_])
+$math_op: \+(?!-)|-
+$compare_op: <=|>=|==|!=|~=|<(?!\=)|>(?!\=)
+$plus_minus: \+-
+$kw_set: set(?![a-zA-Z0-9_])
 $indent: [ \t]+
 $eol: [ \t]*;?[ \t]*[\r\n]+
 
@@ -74,7 +79,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 
 @line_body: @statement ($[semi] @statement)*
 
-@statement: [@header | @add_tuple | @remove_tuple | @cases_stmt | @relation_stmt | @given_tuple | @prove_stmt | @tuple_rule | @given_stmt | @slot_stmt | @input_stmt | @rule_line | @requires_stmt | @claim_stmt | @switch_stmt | @emit_stmt | @raise_stmt | @transfer | @invoke | @entity_fact]
+@statement: [@header | @add_tuple | @remove_tuple | @cases_stmt | @relation_stmt | @given_tuple | @prove_stmt | @tuple_rule | @given_stmt | @slot_stmt | @input_stmt | @rule_line | @requires_stmt | @claim_stmt | @switch_stmt | @set_stmt | @emit_stmt | @raise_stmt | @transfer | @invoke | @entity_fact]
 @add_tuple: $[kw_add] @invoke
 @remove_tuple: $[kw_remove] @invoke
 @cases_stmt: $[kw_cases] @word $[colon] @domain
@@ -96,7 +101,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 @action_header: $[kw_action] @signature $[colon]
 @when_header: $[kw_when] @condition $[colon]
 @suppose_header: $[kw_suppose] @fact $[colon]
-@repeat_header: $[kw_repeat] @number $[colon]
+@repeat_header: $[kw_repeat] $[count] $[colon]
 @signature: @word $[lparen] (@parameters)? $[rparen]
 @parameters: @word ($[comma] @word)*
 
@@ -113,7 +118,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 
 @condition: @conjunction ($[kw_or] @conjunction)*
 @conjunction: @test ($[kw_and] @test)*
-@test: [@can_test | @raised_test | @invoke | @fact]
+@test: [@can_test | @raised_test | @invoke | @fact | @tolerant_compare | @compare]
 @raised_test: $[kw_raised] $[lparen] @invoke $[rparen]
 @can_test: $[kw_can] $[lparen] @action_term $[rparen]
 @fact: @path @predicate
@@ -125,6 +130,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 
 # Effects and action calls
 @switch_stmt: $[kw_switch] @path $[kw_from] @value $[kw_to] @value
+@set_stmt: $[kw_set] @path = @math
 @emit_stmt: $[kw_emit] @invoke
 @raise_stmt: $[kw_raise] @invoke ($[kw_when] @condition)?
 @action_term: [@transfer | @invoke]
@@ -136,6 +142,14 @@ $kw_where: where(?![a-zA-Z0-9_])
 @share_verb: $[kw_share]
 @invoke: @word $[lparen] (@arguments)? $[rparen]
 @arguments: @value ($[comma] @value)*
+
+# Runtime numeric expressions; kept separate from relational rule terms.
+@compare: @math $[compare_op] @math
+@tolerant_compare: @math $[compare_op] @math $[plus_minus] @math
+@math: @math_atom (@math_tail)*
+@math_tail: $[math_op] @math_atom
+@math_atom: [@number | @path | @math_group]
+@math_group: $[lparen] @math $[rparen]
 
 # Values and paths
 @value: [@number | @word]

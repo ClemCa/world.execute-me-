@@ -160,7 +160,7 @@ public sealed class Checker(Diagnostics diagnostics)
         {
             Error(cell.At, $"duplicate value in domain of '{cell.Path}'");
         }
-        if (cell.Initial is { } initial && !cell.StartsUnknown && !cell.Domain.Contains(initial))
+        if (cell.Initial is { } initial && !cell.StartsUnknown && !cell.Accepts(initial))
         {
             Error(cell.At, $"initial value '{initial}' is outside the domain of '{cell.Path}'");
         }
@@ -319,6 +319,12 @@ public sealed class Checker(Diagnostics diagnostics)
             case ChangeTupleStmt change:
                 relations.Validate(change.Tuple, change.At, diagnostics);
                 return true;
+            case SetStmt set:
+                if (!parameters.Contains(Names.Head(set.Path))
+                    && (!cells.TryGetValue(set.Path, out var target) || target.IsInput || target.Numeric == NumericKind.None))
+                    Error(set.At, $"'{set.Path}' is not a mutable numeric slot");
+                CheckNumericExpression(set.Value, set.At, parameters);
+                return true;
             case RaiseStmt raise:
                 if (raise.Guard is not null)
                 {
@@ -368,6 +374,30 @@ public sealed class Checker(Diagnostics diagnostics)
             }
             else if (test is TupleTest tuple)
                 relations.Validate(tuple.Tuple, at, diagnostics);
+            else if (test is ComparisonTest comparison)
+            {
+                CheckNumericExpression(comparison.Left, at, parameters);
+                CheckNumericExpression(comparison.Right, at, parameters);
+                if (comparison.Tolerance is { } tolerance)
+                    CheckNumericExpression(tolerance, at, parameters);
+            }
+        }
+    }
+
+    private void CheckNumericExpression(NumericExpression expression, Source at, HashSet<string> parameters)
+    {
+        switch (expression)
+        {
+            case NumericReference reference when !parameters.Contains(Names.Head(reference.Path)):
+                if (!cells.TryGetValue(reference.Path, out var cell)
+                    || (cell.Numeric == NumericKind.None && !cell.Domain.All(v => Names.NumberKind(v) != NumericKind.None)))
+                    Error(at, $"'{reference.Path}' is not a numeric slot or input");
+                break;
+            case NumericSum sum:
+                CheckNumericExpression(sum.First, at, parameters);
+                foreach (var (_, operand) in sum.Rest)
+                    CheckNumericExpression(operand, at, parameters);
+                break;
         }
     }
 
@@ -415,7 +445,7 @@ public sealed class Checker(Diagnostics diagnostics)
 
     private void CheckValue(CellStmt cell, string value, Source at, HashSet<string> valueParameters)
     {
-        if (!valueParameters.Contains(value) && !cell.Domain.Contains(value))
+        if (!valueParameters.Contains(value) && !cell.Accepts(value))
         {
             Error(at, $"'{value}' is outside the domain of '{cell.Path}'");
         }

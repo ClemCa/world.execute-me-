@@ -30,7 +30,7 @@ where a delivery actually occurs.
 | `run <file>` | Checks the program and executes it against its starting evidence. Prints the live verdict and any separate recovery verdict. |
 | `run --input path=value <file>` | Supplies a declared observation; repeat for additional inputs. |
 | `run --no-prompt <file>` | Runs without asking for missing observations. |
-| `run --detailed <file>` | JSON: verdict, state, facts, relationships, events, and any recovery. An unassigned slot or omitted input appears as `null`. |
+| `run --detailed <file>` | JSON: verdict, state, facts, relationships, events, and any recovery. Known state values are strings, including numbers; an unassigned slot or omitted input appears as `null`. |
 | `run --detailed-full <file>` | Detailed JSON plus separate results for rehearsals, including failed ones. |
 | `run --trace <file>` | Writes an execution trace and evidence for checks to stderr. |
 | `ast <file>` | Prints the parsed program for debugging. |
@@ -38,9 +38,10 @@ where a delivery actually occurs.
 ### Interactive inputs
 
 With terminal input, `run` asks for each declared observation missing from
-`--input` before execution. It lists the allowed values and retries after an
-invalid answer. Press Enter on an empty line to skip an observation. End of
-input leaves all remaining observations unknown. Prompts go to stderr.
+`--input` before execution. It shows the finite choices, `int` for a signed
+whole number, or `float` for a finite decimal or exponent literal. It retries
+after an invalid answer. Press Enter on an empty line to skip an observation.
+End of input leaves all remaining observations unknown. Prompts go to stderr.
 
 With redirected stdin or `--no-prompt`, `run` leaves missing observations
 unknown. In either mode, an invalid explicit `--input` value exits with

@@ -69,7 +69,7 @@ public static class AstBuilder
         "action_header" => new ActionStmt(at, BuildSignature(Need(node, "signature")), body),
         "when_header" => new WhenStmt(at, BuildCondition(Need(node, "condition")), body),
         "suppose_header" => new SupposeStmt(at, BuildFact(Need(node, "fact")), body),
-        "repeat_header" => new RepeatStmt(at, BuildRepeat(Need(node, "number")), body),
+        "repeat_header" => new RepeatStmt(at, BuildRepeat(Need(node, "count")), body),
         _ => throw new InvalidOperationException($"unexpected block '{node.Name}'"),
     };
 
@@ -84,14 +84,13 @@ public static class AstBuilder
         "cases_stmt" => new CasesStmt(at, Need(node, "word").Value, BuildDomain(node)),
         "tuple_rule" => new TupleRuleStmt(at, Need(node, "tuple_list").FindAll("invoke").Select(BuildCall).ToArray(),
             BuildCall(node.Child("invoke") ?? throw Missing(node, "conclusion")), node.Find("existential")?.Find("word")?.Value),
-        "slot_stmt" => new CellStmt(at, BuildPath(Need(node, "path")), BuildDomain(node),
-            BuildValue(node.Child("value") ?? throw Missing(node, "initial value"))),
-        "input_stmt" => new CellStmt(at, BuildPath(Need(node, "path")), BuildDomain(node), null),
+        "slot_stmt" or "input_stmt" => BuildCell(node, at),
         "rule_line" => new ImplicationStmt(at, Need(node, "fact_list").FindAll("fact").Select(BuildFact).ToArray(),
             BuildFact(node.Child("fact") ?? throw Missing(node, "conclusion"))),
         "requires_stmt" => new RequiresStmt(at, BuildCondition(Need(node, "condition"))),
         "claim_stmt" => new ClaimStmt(at, BuildCondition(Need(node, "condition"))),
         "switch_stmt" => BuildSwitch(node, at),
+        "set_stmt" => new SetStmt(at, BuildPath(Need(node, "path")), BuildMath(Need(node, "math"))),
         "raise_stmt" => new RaiseStmt(at, BuildCall(Need(node, "invoke")),
             node.Find("condition") is { } guard ? BuildCondition(guard) : null),
         "emit_stmt" => new EmitStmt(at, BuildCall(Need(node, "invoke"))),
@@ -101,6 +100,21 @@ public static class AstBuilder
 
     private static string[] BuildDomain(SyntaxNode node) =>
         Need(node, "domain").FindAll("value").Select(BuildValue).ToArray();
+
+    private static CellStmt BuildCell(SyntaxNode node, Source at)
+    {
+        var domain = BuildDomain(node);
+        var initial = node.Name == "slot_stmt"
+            ? BuildValue(node.Child("value") ?? throw Missing(node, "initial value"))
+            : null;
+        var numeric = domain switch
+        {
+            ["int"] => NumericKind.Integer,
+            ["float"] => NumericKind.Float,
+            _ => NumericKind.None,
+        };
+        return new CellStmt(at, BuildPath(Need(node, "path")), numeric == NumericKind.None ? domain : [], initial, numeric);
+    }
 
     private static Signature BuildSignature(SyntaxNode node) =>
         new(Need(node, "word").Value, node.Find("parameters")?.FindAll("word").Select(word => word.Value).ToArray() ?? []);
@@ -137,8 +151,35 @@ public static class AstBuilder
         "can_test" => new CanTest(BuildTerm(Need(node, "action_term").Children.Single())),
         "raised_test" => new RaisedTest(BuildCall(Need(node, "invoke"))),
         "invoke" => new TupleTest(BuildCall(Need(node, "invoke"))),
+        "compare" or "tolerant_compare" => BuildComparison(node.Children.Single()),
         _ => new FactTest(BuildFact(Need(node, "fact"))),
     };
+
+    private static ComparisonTest BuildComparison(SyntaxNode node)
+    {
+        var operands = node.FindAll("math").ToArray();
+        var op = Need(node, "compare_op").Value;
+        if (node.Name == "tolerant_compare" && op != "==")
+            throw new InvalidOperationException("an explicit '+-' tolerance requires '=='");
+        return new ComparisonTest(BuildMath(operands[0]), op, BuildMath(operands[1]),
+            node.Name == "tolerant_compare" ? BuildMath(operands[2]) : null);
+    }
+
+    private static NumericExpression BuildMath(SyntaxNode node)
+    {
+        var firstAtom = node.Child("math_atom") ?? throw Missing(node, "first numeric operand");
+        var first = BuildMathAtom(firstAtom);
+        var rest = node.Children.Where(child => child != firstAtom).SelectMany(child => child.FindAll("math_tail")).Select(tail =>
+            (Need(tail, "math_op").Value, BuildMathAtom(Need(tail, "math_atom")))).ToArray();
+        return rest.Length == 0 ? first : new NumericSum(first, rest);
+    }
+
+    private static NumericExpression BuildMathAtom(SyntaxNode node)
+    {
+        if (node.Find("math") is { } nested) return BuildMath(nested);
+        if (node.Find("number") is { } number) return new NumericLiteral(Names.Number(number.Value));
+        return new NumericReference(BuildPath(Need(node, "path")));
+    }
 
     private static ActionTerm BuildTerm(SyntaxNode node)
     {

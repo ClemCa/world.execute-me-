@@ -2,6 +2,8 @@
 
 ## [0.3.0]
 
+- Highlight numeric cells, arithmetic operators and comparisons, and offer help for `int`, `float`, and `set`.
+- Highlight approximate equality (`~=`) and explicit tolerance (`+-`).
 - Complete `unknown` in slot initializers and first assignments.
 
 - Navigate, inspect, highlight and find references to declarations within the active program.

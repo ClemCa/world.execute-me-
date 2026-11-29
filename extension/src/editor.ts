@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { help, SourceIndex, SymbolInfo, Token } from './symbols';
 
 const selector = { language: 'world' };
+const numericDomain = /^(?:int|float)$/;
 const cache = new WeakMap<vscode.TextDocument, {version: number; index: SourceIndex}>();
 
 function indexFor(document: vscode.TextDocument) {
@@ -97,17 +98,18 @@ export function registerEditor(context: vscode.ExtensionContext) {
 				const statement = before.slice(before.lastIndexOf(';') + 1);
 				const initializer = /^\s*slot\s+[\w.]+\s*:\s*([^=]+)=\s*\w*$/.exec(statement);
 				if (initializer) {
-					const values = new Set(initializer[1].split('|').map(v => v.trim()));
+					const domain = initializer[1].trim();
+					const values = new Set(numericDomain.test(domain) ? [] : domain.split('|').map(v => v.trim()));
 					values.add('unknown');
 					return [...values].map(v => new vscode.CompletionItem(v, vscode.CompletionItemKind.EnumMember));
 				}
-				const value = /(?:^|\s|\()([\w.]+)\s+(is(?:\s+not)?|from(?:\s+\w+\s+to)?)\s+\w*$/.exec(statement);
+				const value = /(?:^|\s|\()([\w.]+)\s+(is(?:\s+not)?|from(?:\s+\S+\s+to)?)\s+[\w.+-]*$/.exec(statement);
 				if (value) {
 					const index = indexFor(doc);
 					const cell = index.lookup('slot', value[1]) ?? index.lookup('input', value[1]);
 					if (cell) {
 						const [domain, initial] = cell.label.split(':')[1]?.split('=') ?? [];
-						const values = new Set(domain?.split('|').map(v => v.trim()));
+						const values = new Set(numericDomain.test(domain?.trim() ?? '') ? [] : domain?.split('|').map(v => v.trim()));
 						if (value[2] === 'from' && initial?.trim() === 'unknown') values.add('unknown');
 						return [...values].map(v => new vscode.CompletionItem(v, vscode.CompletionItemKind.EnumMember));
 					}
