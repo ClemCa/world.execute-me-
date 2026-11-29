@@ -1,5 +1,10 @@
 # Change Log
 
+## [0.4.2]
+
+- Updated the description to remove the WIP.
+- Updated README to add a short introduction to the language and its purpose.
+
 ## [0.4.1]
 
 - Added missing changelog entry for 0.4.0.

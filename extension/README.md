@@ -1,4 +1,6 @@
-# world.execute(me); for VS Code
+`world.execute(me);` is a general-purpose language for describing facts, deriving evidence, and trying changes.
+
+This extension provides syntax highlighting, snippets, and editor tools for `.world` files in Visual Studio Code. It also integrates with the `wec` compiler to check and run programs.
 
 Edit, navigate, check, and run `.world` files in VS Code. See the
 [language guide](../syntax.md) for how `world.execute(me);` programs work, or open
