@@ -1,5 +1,17 @@
 # Change Log
 
+## [0.4.1]
+
+- Added missing changelog entry for 0.4.0.
+
+## [0.4.0]
+
+- Added syntax support for lists, sets, ranges, named records, enumeration,
+  collection membership, and collection brackets.
+- Highlight `for`, `in`, `all`, `any`, `length`, `record`, and range operators.
+- Added bracket matching and indentation support for collection and record
+  literals.
+
 ## [0.3.1]
 
 - Added an extension icon.
