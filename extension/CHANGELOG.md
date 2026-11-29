@@ -1,5 +1,9 @@
 # Change Log
 
+## [0.3.1]
+
+- Added an extension icon.
+
 ## [0.3.0]
 
 - Highlight numeric cells, arithmetic operators and comparisons, and offer help for `int`, `float`, and `set`.
