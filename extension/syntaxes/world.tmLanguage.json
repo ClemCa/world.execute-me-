@@ -38,7 +38,7 @@
       "patterns": [
         {
           "name": "keyword.control.world",
-          "match": "\\b(?:when|suppose|repeat)\\b"
+          "match": "\\b(?:when|suppose|repeat|recover)\\b"
         }
       ]
     },
@@ -54,7 +54,7 @@
       "patterns": [
         {
           "name": "keyword.other.directive.world",
-          "match": "\\b(?:requires|switch|from|to|emit)\\b"
+          "match": "\\b(?:requires|switch|from|to|emit|raise)\\b"
         }
       ]
     },
@@ -62,7 +62,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.world",
-          "match": "\\b(?:claim|can)\\b(?=\\s*\\()"
+          "match": "\\b(?:claim|can|raised)\\b(?=\\s*\\()"
         }
       ]
     },

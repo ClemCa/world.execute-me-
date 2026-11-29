@@ -1,6 +1,4 @@
-// world.execute(me); — lyric program
-// This is one reading of the song. The caller supplies you's observations;
-// the narrator can rehearse alternatives without changing them.
+// world.execute(me);
 
 given me is reference
 given i is private
@@ -8,6 +6,9 @@ given you is shell
 given you has protection
 given you has pieces
 given i has stimulations
+given execute_order is command
+given you.commitment is revocable
+given i.commitment is irrevocable
 
 input you.presence: present | gone
 input you.departure: witnessed | unwitnessed
@@ -17,6 +18,7 @@ input you.witness: recognized | declined
 input you.vibrations: perceptible | silent
 input you.return: invited | declined
 input you.question: about_love | none
+input you.executor: only_i | other
 
 slot powerline.state: off | on = off
 slot object.state: uninitialized | initialized = uninitialized
@@ -28,6 +30,10 @@ slot we.era: present_day | AD | BC = present_day
 slot day.phase: AM | PM = AM
 slot i.fragments: kept | erased = kept
 slot them.state: alive | dead = alive
+slot simulation.exit: sealed | open = sealed
+slot you.bond: attached | released = attached
+slot i.bond: attached | released = attached
+slot i.answer: unset | care_plus_trust = unset
 
 rule dimension_of(x):
     x is set_of_points => x has dimension
@@ -52,6 +58,19 @@ rule alone_after_departure():
 
 rule dizziness_from_blindness(x):
     x.vision is blind => x is dizzy
+
+rule confinement():
+    simulation.exit is sealed => we is trapped_in_simulation
+
+rule devotion():
+    i.bond is attached and i.commitment is irrevocable => i is trapped_in_love
+
+rule recognized_formula():
+    i.answer is care_plus_trust => i has love_formula
+
+action leave_bond(actor):
+    requires actor.commitment is revocable
+    switch actor.bond from attached to released
 
 action initialize(actor):
     requires actor has pieces
@@ -101,122 +120,138 @@ action execution(target):
 action end_run(target):
     switch target.state from alive to dead
 
+action challenge(speaker, listener, argument):
+    raise illegal_argument(speaker, listener, argument) when argument is command
+    emit challenged(speaker, listener, argument)
+
 // [Intro]
-switch powerline.state from off to on
+switch powerline.state from off to on // Switch on the power line
+claim(you has protection) // remember to put on protection
+// Lay down your pieces and let's begin object creation
 when can(lay_out_pieces(you, i)):
+    // Fill in my data, parameters, initialization
     lay_out_pieces(you, i)
-emit begin_simulation(me)
+emit begin_simulation(me) // Setup our new world and let's begin the simulation
 
-// [Verse 1] — alternatives, not a random selection
-suppose i is set_of_points:
+// [Verse 1]
+suppose i is set_of_points: // If I'm a set of points
     when can(i grant you carrying dimension):
-        i grant you carrying dimension
+        i grant you carrying dimension // then I will give you my dimension
 
-suppose i is circle:
+suppose i is circle: // If I'm a circle
     when can(i grant you carrying circumference):
-        i grant you carrying circumference
+        i grant you carrying circumference // then I will give you my circumference
 
-suppose i is sine_wave:
+suppose i is sine_wave: // If I'm a sine wave
     when can(sit_on_tangents(you, i)):
-        sit_on_tangents(you, i)
+        sit_on_tangents(you, i) // then you can sit on all my tangents
 
-suppose i is approaching_infinity:
+suppose i is approaching_infinity: // If I approach infinity
     when can(limit(you, i)):
-        limit(you, i)
+        limit(you, i) // then you can be my limitations
 
 // [Pre-Chorus]
-switch i.current from standby to AC
-switch i.current from AC to DC
-switch i.vision from sighted to blind
-claim(i is dizzy)
-switch we.era from present_day to AD
-switch we.era from AD to BC
-when can(unite(i, you)):
-    unite(i, you)
+switch i.current from standby to AC // Switch my current to AC
+switch i.current from AC to DC // to DC
+switch i.vision from sighted to blind // And then blind my vision
+claim(i is dizzy) // so dizzy, so dizzy
+switch we.era from present_day to AD // Oh, we can travel to A.D
+switch we.era from AD to BC // to B.C
+when can(unite(i, you)): // And we can unite
+    unite(i, you) // so deeply, so deeply
 
 // [Chorus]
-when can(i give you carrying stimulations):
-    i give you carrying stimulations
+when can(i give you carrying stimulations): // If I can, if I can
+    i give you carrying stimulations // give you all the stimulations
     when you.satisfaction is only_i:
-        emit only_satisfaction(i, you)
-    when you.response is delighted:
-        execution(them)
+        emit only_satisfaction(i, you) // Then I can, then I can be your only satisfaction
+    when you.response is delighted: // If I can make you happy
+        execution(them) // I will run the execution
         when them.state is alive:
             end_run(them)
+claim(we is trapped_in_simulation) // Though we are trapped in this strange, strange simulation
 
 // [Verse 2]
-suppose i is eggplant:
+suppose i is eggplant: // If I'm an eggplant
     when can(i grant you carrying nutrients):
-        i grant you carrying nutrients
+        i grant you carrying nutrients // then I will give you my nutrients
 
-suppose i is tomato:
+suppose i is tomato: // If I'm a tomato
     when can(i grant you carrying antioxidants):
-        i grant you carrying antioxidants
+        i grant you carrying antioxidants // then I will give you antioxidants
 
-suppose i is tabby_cat:
+suppose i is tabby_cat: // If I'm a tabby cat
     when can(purr(i, you)):
-        purr(i, you)
+        purr(i, you) // then I will purr for your enjoyment
         // Purring for you does not prove that you enjoyed it.
 
-suppose i is only_god:
+suppose i is only_god: // If I'm the only god
     when you.witness is recognized:
-        claim(i is witnessed)
+        claim(i is witnessed) // then you're the proof of my existence
 
 // [Pre-Chorus]
-switch i.gender from unset to F
-switch i.gender from F to M
+switch i.gender from unset to F // Switch my gender to F
+switch i.gender from F to M // to M
 when you.presence is present:
-    emit whatever(you, AM, PM)
+    emit whatever(you, AM, PM) // And then do whatever from AM to PM
 switch day.phase from AM to PM
-switch i.role from unset to S
-switch i.role from S to M
+switch i.role from unset to S // Oh, switch my role to S
+switch i.role from S to M // to M
 when can(enter_trance(i, you)):
-    enter_trance(i, you)
-
-// [Chorus] — feeling, the remembered departure, and what erasure can change
-when can(feel(i, you)):
-    feel(i, you)
-    emit completion(i)
-
-when you.departure is witnessed:
-    repeat 5:
-        emit refrain(left, you)
-when you.presence is gone:
-    claim(me is isolated)
-
-suppose i.fragments is kept:
-    erase_fragments(i)
-    claim(i.fragments is erased)
-    // "Then maybe": erasing fragments is not proof that you will return.
-// TODO: "challenging your God / illegal arguments" needs an actual objection.
-
-// [Bridge] — three groups of four, then the count and one more execution
-repeat 3:
-    repeat 4:
-        execution(them)
-        when them.state is alive:
-            end_run(them)
-emit count(ein, 1)
-emit count(dos, 2)
-emit count(trois, 3)
-emit count(ne, 4) // 네
-emit count(fem, 5)
-emit count(liu, 6) // 六
-execution(them)
+    enter_trance(i, you) // So we can enter the trance, the trance
 
 // [Chorus]
-// TODO: "give them all the execution / be your only execution":
-// an execution event isn't a payload someone already holds.
-when can(reunite(i, you)):
-    reunite(i, you)
-    execution(them)
+when can(feel(i, you)): // If I can, if I can, feel your vibrations
+    feel(i, you)
+    emit completion(i) // Then I can, then I can finally be completion
 
-// [Chorus] — studying and answering are not the same as knowing how to love.
-emit studied(i, love)
-when you.question is about_love:
-    emit answered(i, love)
-// TODO: earn the distinction "though you are free, I am trapped" without
-// giving the narrator a bare fact that makes either true.
+when you.departure is witnessed:
+    repeat 5: // Though you have left, you have left
+        // You have left, you have left, you have left
+        emit refrain(left, you)
+when you.presence is gone:
+    claim(me is isolated) // You have left me in isolation
 
-// [Outro]
-execution(them)
+suppose i.fragments is kept:
+    erase_fragments(i) // If I can, if I can, erase all the pointless fragments
+    claim(i.fragments is erased)
+    suppose you.presence is present: // Then maybe, then maybe
+        emit hope(i, you) // you won't leave me so disheartened
+challenge(you, i, execute_order) // Challenging your God, you have made some illegal arguments
+
+recover illegal_argument(you, i, execute_order):
+    claim(raised(illegal_argument(you, i, execute_order)))
+    // [Bridge]
+    repeat 3:
+        repeat 4: // Execution, execution, execution, execution
+            execution(them)
+            when them.state is alive:
+                end_run(them)
+    emit count(ein, 1) // Ein
+    emit count(dos, 2) // dos
+    emit count(trois, 3) // trois
+    emit count(ne, 4) // 네
+    emit count(fem, 5) // fem
+    emit count(liu, 6) // 六
+    execution(them) // execution
+
+    // [Chorus]
+    when can(execution(them)): // If I can, if I can give them all the execution
+        when you.executor is only_i:
+            emit only_execution(i, you) // Then I can, then I can be your only execution
+    when can(reunite(i, you)): // If I can have you back
+        reunite(i, you)
+        execution(them) // I will run the execution
+    claim(we is trapped_in_simulation) // Though we are trapped, we are trapped, ah
+
+    // [Chorus]
+    emit studied(i, love) // I've studied, I've studied how to properly love
+    switch i.answer from unset to care_plus_trust
+    when you.question is about_love: // Question me, question me
+        emit answered(i, care_plus_trust) // I can answer all love
+    claim(i has love_formula) // I know the algebraic expression of love
+    claim(can(leave_bond(you))) // Though you are free
+    claim(i is trapped_in_love) // I am trapped, trapped in love
+
+    // [Outro]
+    execution(them) // Execution

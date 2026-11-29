@@ -3,7 +3,7 @@
   "displayName": "world.execute(me);",
   "description": "Language support for the WIP world.execute(me);-inspired language.",
   "publisher": "ClemCa",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "repository": {
     "type": "git",

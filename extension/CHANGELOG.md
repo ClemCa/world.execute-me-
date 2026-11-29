@@ -1,5 +1,10 @@
 # Change Log
 
+## [0.3.0]
+
+- Highlight `raise`, `raised`, and `recover`; indent, fold and navigate recovery
+  clauses, and insert a guarded exception or terminal recovery with snippets.
+
 ## [0.2.0]
 
 - Updated highlighting, snippets, indentation, and outline for rules, actions,

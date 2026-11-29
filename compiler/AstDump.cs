@@ -20,6 +20,17 @@ public static class AstDump
     private static (string Text, List<Stmt>? Body) Describe(Stmt statement) => statement switch
     {
         GivenStmt s => ($"given {s.Fact}", null),
+        WorldStmt s => ($"world {s.Name}:", s.Body),
+        RelationStmt s => ($"relation {s.Signature}", null),
+        TupleStmt s => ($"given {s.Tuple}", null),
+        ChangeTupleStmt s => ($"{(s.Add ? "add" : "remove")} {s.Tuple}", null),
+        EntityStmt s => ($"entity {s.Name}:", s.Body),
+        EntityFactStmt s => (s.Fact.ToString()["self ".Length..], null),
+        TupleRuleStmt s => ($"{string.Join(" and ", s.Premises.AsEnumerable())} => " +
+            (s.Witness is null ? "" : $"some {s.Witness} where ") + s.Conclusion, null),
+        TheoremStmt s => ($"theorem {s.Signature}:", s.Body),
+        ProveStmt s => ("prove " + (s.Witness is null ? "" : $"some {s.Witness} where ") + s.Goal, null),
+        CasesStmt s => ($"cases {s.Parameter}: {string.Join(" | ", s.Domain)}", null),
         CellStmt { IsInput: true } s => ($"input {s.Path}: {string.Join(" | ", s.Domain)}", null),
         CellStmt s => ($"slot {s.Path}: {string.Join(" | ", s.Domain)} = {s.Initial}", null),
         RuleStmt s => ($"rule {s.Signature}:", s.Body),
@@ -32,6 +43,8 @@ public static class AstDump
         RepeatStmt s => ($"repeat {s.Count}:", s.Body),
         SwitchStmt s => ($"switch {s.Path} from {s.From} to {s.To}", null),
         EmitStmt s => ($"emit {s.Event}", null),
+        RaiseStmt s => ($"raise {s.Reason}" + (s.Guard is null ? "" : $" when {s.Guard}"), null),
+        RecoverStmt s => ($"recover {s.Reason}:", s.Body),
         InvokeStmt s => (s.Term.ToString()!, null),
         _ => throw new InvalidOperationException("unknown statement"),
     };

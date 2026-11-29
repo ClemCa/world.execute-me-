@@ -87,7 +87,7 @@ async function checkOrRun(mode: 'check' | 'run'): Promise<void> {
 		}
 		publishDiagnostics(document, result.stderr);
 		output.appendLine(`[exit ${result.code}]`);
-		if (result.code !== 0) {
+		if (result.code !== 0 && !/^.+:\d+:\d+: unproven: [^\r\n]*$/.test(result.stderr.trim())) {
 			void vscode.window.showErrorMessage(`world.execute(me): ${mode} failed. See the output.`);
 		}
 	} catch (error) {
@@ -168,7 +168,7 @@ function publishDiagnostics(document: vscode.TextDocument, stderr: string): void
 		const diagnostic = new vscode.Diagnostic(
 			new vscode.Range(lineNumber, column, lineNumber, column + 1),
 			match[4],
-			vscode.DiagnosticSeverity.Error,
+			match[4].startsWith('unproven: ') ? vscode.DiagnosticSeverity.Information : vscode.DiagnosticSeverity.Error,
 		);
 		diagnostic.source = 'world';
 		items.push(diagnostic);

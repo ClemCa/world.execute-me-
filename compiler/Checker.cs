@@ -2,7 +2,7 @@ namespace WorldExecuteMe.Compiler;
 
 public sealed record Rule(Signature Signature, Fact[] Premises, Fact Conclusion);
 public sealed record CheckedModule(Module Module, Dictionary<string, CellStmt> Cells,
-    Dictionary<string, ActionStmt> Actions, List<Rule> Rules);
+    Dictionary<string, ActionStmt> Actions, List<Rule> Rules, Relations Relations, List<string> ProvenTheorems);
 
 public sealed class Checker(Diagnostics diagnostics)
 {
@@ -13,18 +13,59 @@ public sealed class Checker(Diagnostics diagnostics)
     private readonly List<Rule> rules = [];
     private readonly Dictionary<string, List<(string Name, Source At)>> dependencies = new(StringComparer.Ordinal);
     private readonly HashSet<Fact> givens = [];
+    private readonly Relations relations = new();
+    private readonly HashSet<string> theoremNames = [];
 
     public static CheckedModule Check(Module module, Diagnostics diagnostics) =>
         new Checker(diagnostics).Check(module);
 
     private CheckedModule Check(Module module)
     {
+        List<Stmt> expanded = [];
+        HashSet<string> entities = [];
+        foreach (var statement in module.Body)
+        {
+            if (statement is not WorldStmt world)
+            {
+                expanded.Add(statement);
+                continue;
+            }
+            if (!ReferenceEquals(statement, module.Body[0]))
+                Error(world.At, "the optional world definition must be the first statement");
+            foreach (var declaration in world.Body)
+            {
+                if (declaration is EntityStmt entity)
+                {
+                    if (!entities.Add(entity.Name)) Error(entity.At, $"duplicate entity '{entity.Name}'");
+                    expanded.Add(new TupleStmt(entity.At, new Call("exists", [entity.Name])));
+                    foreach (var field in entity.Body)
+                    {
+                        if (field is CellStmt cell)
+                            expanded.Add(cell with { Path = entity.Name + "." + cell.Path });
+                        else if (field is EntityFactStmt fact)
+                            expanded.Add(new GivenStmt(fact.At, fact.Fact with { Subject = entity.Name }));
+                        else
+                            Error(field.At, "entity fields must be predicates, slots, or inputs");
+                    }
+                    continue;
+                }
+                if (declaration is not (GivenStmt or TupleStmt or RuleStmt or CellStmt or ActionStmt or RelationStmt or TheoremStmt))
+                    Error(declaration.At, "a world definition contains only declarations");
+                expanded.Add(declaration);
+            }
+        }
+        module = new Module(expanded);
         foreach (var statement in module.Body)
         {
             switch (statement)
             {
                 case CellStmt cell:
                     CheckCell(cell);
+                    break;
+                case RelationStmt relation:
+                    CheckSignature(relation.Signature, relation.At);
+                    if (!relations.Declare(relation.Signature))
+                        Error(relation.At, $"duplicate relation '{relation.Signature.Name}'");
                     break;
                 case ActionStmt action when !actions.TryAdd(action.Signature.Name, action):
                     Error(action.At, $"duplicate action '{action.Signature.Name}'");
@@ -36,6 +77,13 @@ public sealed class Checker(Diagnostics diagnostics)
             switch (statement)
             {
                 case CellStmt:
+                case RelationStmt:
+                    break;
+                case TupleStmt tuple:
+                    relations.Validate(tuple.Tuple, tuple.At, diagnostics);
+                    break;
+                case TheoremStmt theorem:
+                    CheckTheorem(theorem);
                     break;
                 case GivenStmt given:
                     CheckOrdinaryFact(given.Fact, given.At, NoParameters);
@@ -54,12 +102,52 @@ public sealed class Checker(Diagnostics diagnostics)
                 case ActionStmt:
                     break;
                 default:
-                    CheckLive(statement);
+                    CheckLive(statement, ReferenceEquals(statement, module.Body[^1]));
                     break;
             }
         }
         CheckActionCycles();
-        return new CheckedModule(module, cells, actions, rules);
+        relations.CheckTermination(diagnostics);
+        List<string> proven = [];
+        if (!diagnostics.HasErrors)
+        {
+            relations.Initialize(module.Body.OfType<TupleStmt>().Select(t => t.Tuple));
+            foreach (var theorem in module.Body.OfType<TheoremStmt>())
+            {
+                var goal = (ProveStmt)theorem.Body[^1];
+                var failure = relations.CheckCases(theorem, goal);
+                if (failure is not null)
+                    Error(goal.At, $"theorem '{theorem.Signature.Name}' cannot prove {goal.Goal} from its premises{failure}");
+                else
+                    proven.Add(theorem.Signature.Name);
+            }
+        }
+        return new CheckedModule(module, cells, actions, rules, relations, proven);
+    }
+
+    private void CheckTheorem(TheoremStmt theorem)
+    {
+        var variables = CheckSignature(theorem.Signature, theorem.At);
+        if (!theoremNames.Add(theorem.Signature.Name))
+            Error(theorem.At, $"duplicate theorem '{theorem.Signature.Name}'");
+        if (theorem.Body.LastOrDefault() is not ProveStmt goal || theorem.Body.SkipLast(1).Any(s => s is not (TupleStmt or CasesStmt)))
+        {
+            Error(theorem.At, "a theorem contains local cases and relation givens followed by one prove goal");
+            return;
+        }
+        foreach (var premise in theorem.Body.OfType<TupleStmt>())
+            relations.Validate(premise.Tuple, premise.At, diagnostics);
+        relations.Validate(goal.Goal, goal.At, diagnostics);
+        HashSet<string> restricted = [];
+        foreach (var cases in theorem.Body.OfType<CasesStmt>())
+        {
+            if (!variables.Contains(cases.Parameter) || !restricted.Add(cases.Parameter))
+                Error(cases.At, "cases must restrict a theorem parameter exactly once");
+            if (cases.Domain.Distinct().Count() != cases.Domain.Length)
+                Error(cases.At, "duplicate case value");
+        }
+        if (goal.Witness is { } name && (variables.Contains(name) || !goal.Goal.Arguments.Contains(name)))
+            Error(goal.At, "an existential witness needs a fresh name occurring in the goal");
     }
 
     private void CheckCell(CellStmt cell)
@@ -96,6 +184,19 @@ public sealed class Checker(Diagnostics diagnostics)
             Error(rule.At, $"duplicate rule '{signature.Name}'");
         }
         var parameters = CheckSignature(signature, rule.At);
+        if (rule.Body is [TupleRuleStmt tuples])
+        {
+            foreach (var tuple in tuples.Premises.Append(tuples.Conclusion))
+                relations.Validate(tuple, tuples.At, diagnostics);
+            foreach (var name in parameters)
+                if (!tuples.Premises.Any(p => p.Arguments.Contains(name)))
+                    Error(tuples.At, $"unbound relation rule parameter '{name}'");
+            if (tuples.Witness is { } witness && (parameters.Contains(witness) || !tuples.Conclusion.Arguments.Contains(witness)
+                || tuples.Premises.Any(p => p.Arguments.Contains(witness))))
+                Error(tuples.At, "the generated witness must be fresh and occur in the conclusion");
+            relations.AddRule(signature, tuples);
+            return;
+        }
         if (rule.Body is not [ImplicationStmt implication])
         {
             Error(rule.At, "a rule body must contain exactly one implication");
@@ -137,7 +238,7 @@ public sealed class Checker(Diagnostics diagnostics)
                 hasEffects = true;
                 if (!CheckEffect(statement, parameters, called))
                 {
-                    Error(statement.At, "an action body accepts only 'requires', 'switch', 'emit', transfers, and action calls");
+                    Error(statement.At, "an action body accepts only 'requires', 'switch', 'emit', 'raise', transfers, and action calls");
                 }
             }
         }
@@ -147,12 +248,22 @@ public sealed class Checker(Diagnostics diagnostics)
         }
     }
 
-    private void CheckLive(Stmt statement)
+    private void CheckLive(Stmt statement, bool timelineEnd = false)
     {
         switch (statement)
         {
             case ClaimStmt claim:
                 CheckCondition(claim.Condition, claim.At, NoParameters, null);
+                break;
+            case RecoverStmt recovery:
+                if (!timelineEnd)
+                {
+                    Error(recovery.At, "'recover' must end the live timeline or a 'suppose' body");
+                }
+                foreach (var child in recovery.Body)
+                {
+                    CheckLive(child);
+                }
                 break;
             case WhenStmt gate:
                 CheckCondition(gate.Condition, gate.At, NoParameters, null);
@@ -169,7 +280,7 @@ public sealed class Checker(Diagnostics diagnostics)
                 }
                 foreach (var child in suppose.Body)
                 {
-                    CheckLive(child);
+                    CheckLive(child, ReferenceEquals(child, suppose.Body[^1]));
                 }
                 break;
             case RepeatStmt repeat:
@@ -197,7 +308,22 @@ public sealed class Checker(Diagnostics diagnostics)
     {
         switch (statement)
         {
+            case WhenStmt guard when called is not null:
+                CheckCondition(guard.Condition, guard.At, parameters, called);
+                foreach (var child in guard.Body)
+                    if (!CheckEffect(child, parameters, called))
+                        Error(child.At, "expected a guarded action effect");
+                return true;
             case EmitStmt:
+                return true;
+            case ChangeTupleStmt change:
+                relations.Validate(change.Tuple, change.At, diagnostics);
+                return true;
+            case RaiseStmt raise:
+                if (raise.Guard is not null)
+                {
+                    CheckCondition(raise.Guard, raise.At, parameters, called);
+                }
                 return true;
             case InvokeStmt invoke:
                 CheckTerm(invoke.Term, invoke.At, called);
@@ -239,6 +365,8 @@ public sealed class Checker(Diagnostics diagnostics)
             {
                 CheckTerm(can.Term, at, called);
             }
+            else if (test is TupleTest tuple)
+                relations.Validate(tuple.Tuple, at, diagnostics);
         }
     }
 
@@ -312,7 +440,8 @@ public sealed class Checker(Diagnostics diagnostics)
             {
                 if (open.Contains(target))
                 {
-                    Error(at, $"recursive action dependency on '{target}'");
+                    if (!diagnostics.HasErrors && ActionTermination.Check(target, actions, cells) is { } reason)
+                        Error(at, reason);
                 }
                 else
                 {

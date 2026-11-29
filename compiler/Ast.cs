@@ -5,6 +5,16 @@ public sealed record Module(List<Stmt> Body);
 public readonly record struct Source(int Line, int Column);
 
 public abstract record Stmt(Source At);
+public sealed record WorldStmt(Source At, string Name, List<Stmt> Body) : Stmt(At);
+public sealed record RelationStmt(Source At, Signature Signature) : Stmt(At);
+public sealed record TupleStmt(Source At, Call Tuple) : Stmt(At);
+public sealed record ChangeTupleStmt(Source At, Call Tuple, bool Add) : Stmt(At);
+public sealed record TupleRuleStmt(Source At, Call[] Premises, Call Conclusion, string? Witness) : Stmt(At);
+public sealed record EntityStmt(Source At, string Name, List<Stmt> Body) : Stmt(At);
+public sealed record EntityFactStmt(Source At, Fact Fact) : Stmt(At);
+public sealed record TheoremStmt(Source At, Signature Signature, List<Stmt> Body) : Stmt(At);
+public sealed record ProveStmt(Source At, Call Goal, string? Witness) : Stmt(At);
+public sealed record CasesStmt(Source At, string Parameter, string[] Domain) : Stmt(At);
 public sealed record GivenStmt(Source At, Fact Fact) : Stmt(At);
 public sealed record CellStmt(Source At, string Path, string[] Domain, string? Initial) : Stmt(At)
 {
@@ -21,6 +31,8 @@ public sealed record SupposeStmt(Source At, Fact Premise, List<Stmt> Body) : Stm
 public sealed record RepeatStmt(Source At, int Count, List<Stmt> Body) : Stmt(At);
 public sealed record SwitchStmt(Source At, string Path, string From, string To) : Stmt(At);
 public sealed record EmitStmt(Source At, Call Event) : Stmt(At);
+public sealed record RaiseStmt(Source At, Call Reason, Condition? Guard) : Stmt(At);
+public sealed record RecoverStmt(Source At, Call Reason, List<Stmt> Body) : Stmt(At);
 public sealed record InvokeStmt(Source At, ActionTerm Term) : Stmt(At);
 
 public sealed record Signature(string Name, string[] Parameters)
@@ -45,6 +57,14 @@ public sealed record Condition(Test[][] Alternatives)
 }
 
 public abstract record Test;
+public sealed record TupleTest(Call Tuple) : Test
+{
+    public override string ToString() => Tuple.ToString();
+}
+public sealed record RaisedTest(Call Reason) : Test
+{
+    public override string ToString() => $"raised({Reason})";
+}
 public sealed record FactTest(Fact Fact) : Test
 {
     public override string ToString() => Fact.ToString();
@@ -57,6 +77,7 @@ public sealed record CanTest(ActionTerm Term) : Test
 public abstract record ActionTerm;
 public sealed record Call(string Name, string[] Arguments) : ActionTerm
 {
+    public bool Matches(Call other) => Name == other.Name && Arguments.SequenceEqual(other.Arguments);
     public override string ToString() => $"{Name}({string.Join(", ", Arguments)})";
 }
 

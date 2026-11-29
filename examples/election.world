@@ -1,0 +1,80 @@
+// Two candidates, three labeled ballots. Two matching positions witness a win.
+world committee:
+    relation ballots(north, south, west)
+    relation wins(north, south, west, candidate)
+    rule north_south(x, z):
+        ballots(x, x, z) => wins(x, x, z, x)
+    rule north_west(x, y):
+        ballots(x, y, x) => wins(x, y, x, x)
+    rule south_west(x, y):
+        ballots(x, y, y) => wins(x, y, y, y)
+
+    relation same_under_permutations(x, y, z, candidate)
+    rule compare_orders(x, y, z, w):
+        wins(x, y, z, w) and wins(x, z, y, w) and wins(y, x, z, w) and wins(y, z, x, w) and wins(z, x, y, w) and wins(z, y, x, w) => same_under_permutations(x, y, z, w)
+    theorem voter_anonymity(x, y, z):
+        cases x: ada | ben
+        cases y: ada | ben
+        cases z: ada | ben
+        given ballots(x, y, z)
+        given ballots(x, z, y)
+        given ballots(y, x, z)
+        given ballots(y, z, x)
+        given ballots(z, x, y)
+        given ballots(z, y, x)
+        prove some w where same_under_permutations(x, y, z, w)
+
+    relation swap(candidate, other)
+    relation corresponding(x, y, z, winner)
+    rule swapped_profile(x, y, z, a, b, c):
+        ballots(x, y, z) and swap(x, a) and swap(y, b) and swap(z, c) => ballots(a, b, c)
+    rule compare_names(x, y, z, a, b, c, w, v):
+        wins(x, y, z, w) and swap(x, a) and swap(y, b) and swap(z, c) and wins(a, b, c, v) and swap(w, v) => corresponding(x, y, z, w)
+    theorem candidate_neutrality(x, y, z):
+        cases x: ada | ben
+        cases y: ada | ben
+        cases z: ada | ben
+        given swap(ada, ben)
+        given swap(ben, ada)
+        given ballots(x, y, z)
+        prove some w where corresponding(x, y, z, w)
+
+    // A one-voter result survives the addition of two opposite ballots.
+    theorem cancellation(x):
+        cases x: ada | ben
+        given ballots(x, ada, ben)
+        prove wins(x, ada, ben, x)
+
+    // With the first two ballots split, a third ballot breaks the tie.
+    theorem deciding_ballot(x):
+        cases x: ada | ben
+        given ballots(ada, ben, x)
+        prove wins(ada, ben, x, x)
+
+    // In the two-voter version, switching the opposing vote in a split
+    // election makes the supported candidate the unanimous winner.
+    relation pair_ballots(first, second)
+    relation tied(first, second)
+    relation pair_winner(first, second, candidate)
+    rule split(x, y):
+        pair_ballots(x, y) and swap(x, y) => tied(x, y)
+    rule unanimous(x):
+        pair_ballots(x, x) => pair_winner(x, x, x)
+    relation improved(first, second)
+    rule compare_switch(x, y):
+        tied(x, y) and pair_winner(x, x, x) => improved(x, y)
+    relation responsive(candidate)
+    rule whichever_opponent(x, y):
+        improved(x, y) => responsive(x)
+    theorem positive_responsiveness(x):
+        cases x: ada | ben
+        given swap(ada, ben)
+        given swap(ben, ada)
+        given pair_ballots(ada, ben)
+        given pair_ballots(ben, ada)
+        given pair_ballots(x, x)
+        prove responsive(x)
+
+    given ballots(ben, ada, ada)
+
+claim(wins(ben, ada, ada, ada))

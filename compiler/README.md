@@ -4,6 +4,12 @@
 [`syntax.md`](../syntax.md). [`sample.world`](../sample.world) is the small
 working example; [`main.world`](../main.world) is the song interpretation.
 
+[`examples/cogito.world`](../examples/cogito.world) checks existence from
+ownership, [`examples/components.world`](../examples/components.world) checks
+mutual reachability, and [`examples/election.world`](../examples/election.world)
+checks fairness properties for three-ballot majority and a two-ballot tie. `check`
+discharges the theorem goals. `run` also tests the concrete starting data.
+
 ## Build and run
 
 From the repository root, with the .NET 10 SDK:
@@ -26,7 +32,7 @@ grammar.
 | --- | --- |
 | `check <file>` | Parses and checks declarations, scopes, types of slot values, and calls. |
 | `ast <file>` | Prints the parsed program for debugging. |
-| `run <file>` | Prints `world is true`, `world is false`, or `world is error`. |
+| `run <file>` | Prints the live verdict (`true`, `false`, `error`, or `unproven`) and, when present, a separate recovery verdict. |
 | `run --input path=value <file>` | Supplies a declared observation; repeat for additional inputs. |
 | `run --detailed <file>` | JSON: verdict, current slot and input values (`null` if unknown), ordinary facts, and live events. |
 | `run --detailed-full <file>` | Detailed JSON plus separate results for rehearsals, including failed ones. |
@@ -35,6 +41,10 @@ grammar.
 A failed live `claim` yields `false`; a failed live action yields `error`. Both
 return a nonzero exit status. A failed rehearsal is reported locally and does
 not change the live verdict. Invalid input options are usage errors.
+
+A live `raise` yields `unproven` and exit code 1 even if its recovery succeeds.
+This is intentional in `main.world`: inspect `recovery.events` for the Bridge
+and Outro. Detailed output keeps the original and recovery histories separate.
 
 ## Implementation
 

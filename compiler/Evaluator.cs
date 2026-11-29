@@ -1,9 +1,9 @@
 namespace WorldExecuteMe.Compiler;
 
-internal enum Verdict { True, False, Error }
+internal enum Verdict { True, False, Error, Unproven }
 
 internal sealed record WorldEvent(string Name, string[] Arguments);
-internal sealed record Failure(Source At, Verdict Verdict, string Message);
+internal sealed record Failure(Source At, Verdict Verdict, string Message, Call? Reason = null);
 
 internal sealed class Execution(int id, int? parent, Fact? premise, World world)
 {
@@ -13,6 +13,7 @@ internal sealed class Execution(int id, int? parent, Fact? premise, World world)
     public World World { get; set; } = world;
     public List<WorldEvent> Events { get; } = [];
     public Failure? Failure { get; set; }
+    public Execution? Recovery { get; set; }
     public Verdict Verdict => Failure?.Verdict ?? Verdict.True;
 }
 
@@ -21,6 +22,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
     private static readonly IReadOnlyDictionary<string, string> NoBindings = new Dictionary<string, string>();
     private readonly List<string> traceEntries = [];
     private readonly List<Execution> rehearsals = [];
+    private int nextId = 1;
 
     public IReadOnlyList<string> TraceEntries => traceEntries;
     public IReadOnlyList<Execution> Rehearsals => rehearsals;
@@ -47,6 +49,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         }
         root.World = initial;
         Execute(module.Module.Body, root);
+        Recover(module.Module.Body, root, initial);
         return root;
     }
 
@@ -60,7 +63,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             }
             switch (statement)
             {
-                case CellStmt or GivenStmt or RuleStmt or ActionStmt:
+                case CellStmt or GivenStmt or RuleStmt or ActionStmt or RecoverStmt or TheoremStmt or TupleStmt or RelationStmt:
                     break;
                 case ClaimStmt claim:
                 {
@@ -104,7 +107,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
 
     private void Rehearse(SupposeStmt suppose, Execution parent)
     {
-        var branch = new Execution(rehearsals.Count + 1, parent.Id, suppose.Premise, parent.World);
+        var branch = new Execution(nextId++, parent.Id, suppose.Premise, parent.World);
         rehearsals.Add(branch);
         Trace(branch, $"suppose {suppose.Premise} (from world {parent.Id})");
 
@@ -125,8 +128,24 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         {
             branch.World = assumed;
             Execute(suppose.Body, branch);
+            Recover(suppose.Body, branch, parent.World);
         }
         Trace(branch, $"end rehearsal ({branch.Verdict.ToString().ToLowerInvariant()}); no changes committed to world {parent.Id}");
+    }
+
+    private void Recover(List<Stmt> body, Execution scope, World entry)
+    {
+        if (scope.Failure?.Reason is not { } reason || body.LastOrDefault() is not RecoverStmt clause
+            || !clause.Reason.Matches(reason))
+        {
+            return;
+        }
+        var world = entry.Fork();
+        world.CollapseReason = reason;
+        var recovery = new Execution(nextId++, scope.Id, null, world);
+        scope.Recovery = recovery;
+        Trace(recovery, $"recover {reason} from world {scope.Id}");
+        Execute(clause.Body, recovery);
     }
 
     private void Commit(Stmt statement, Execution scope)
@@ -152,8 +171,31 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         InvokeStmt invoke => Perform(invoke.Term, invoke.At, world, bindings, staged),
         SwitchStmt change => Switch(change, world, bindings, staged),
         EmitStmt emit => Emit(emit, bindings, staged),
+        ChangeTupleStmt change => world.ChangeTuple(Relations.Substitute(change.Tuple, bindings), change.Add)
+            ? null : Error(change.At, $"no direct evidence for {Relations.Substitute(change.Tuple, bindings)}"),
+        WhenStmt gate => GuardedEffects(gate, world, bindings, staged),
+        RaiseStmt raise => Raise(raise, world, bindings),
         _ => throw new InvalidOperationException("expected a checked effect"),
     };
+
+    private Failure? GuardedEffects(WhenStmt gate, World world, IReadOnlyDictionary<string, string> bindings,
+        StagedEffects? staged)
+    {
+        if (Prove(gate.Condition, world, bindings).Proven)
+            foreach (var child in gate.Body)
+                if (Effect(child, world, bindings, staged) is { } failure) return failure;
+        return null;
+    }
+
+    private Failure? Raise(RaiseStmt raise, World world, IReadOnlyDictionary<string, string> bindings)
+    {
+        if (raise.Guard is not null && !Prove(raise.Guard, world, bindings).Proven)
+        {
+            return null;
+        }
+        var reason = ResolveCall(raise.Reason, bindings);
+        return new Failure(raise.At, Verdict.Unproven, $"raised {reason}", reason);
+    }
 
     private static Failure? Emit(EmitStmt emit, IReadOnlyDictionary<string, string> bindings, StagedEffects? staged)
     {
@@ -220,7 +262,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             }
             else if (Effect(statement, world, locals, staged) is { } failure)
             {
-                return Error(at, $"{call} failed at line {failure.At.Line}: {failure.Message}");
+                return failure with { At = at, Message = $"{call} failed at line {failure.At.Line}: {failure.Message}" };
             }
         }
         return null;
@@ -326,6 +368,18 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
                 return (false, $"{resolved.Opposite} is proven, not {resolved}");
             }
             return (false, $"no evidence for {resolved}");
+        }
+        if (test is TupleTest tupleTest)
+        {
+            var tuple = Relations.Substitute(tupleTest.Tuple, bindings);
+            return world.Relationships.ContainsKey(tuple.ToString())
+                ? (true, $"established relation {tuple}") : (false, $"no evidence for {tuple}");
+        }
+        if (test is RaisedTest raised)
+        {
+            var reason = ResolveCall(raised.Reason, bindings);
+            return world.CollapseReason?.Matches(reason) == true
+                ? (true, $"recovery evidence: {reason}") : (false, $"no recovery evidence for {reason}");
         }
         var can = (CanTest)test;
         var failure = Perform(can.Term, default, world.Fork(), bindings, null);

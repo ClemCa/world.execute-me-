@@ -1,0 +1,19 @@
+world mind:
+    relation thought(t)
+    relation thinks(thinker, t)
+
+    rule ownership(t):
+        thought(t) => some owner where thinks(owner, t)
+
+    theorem a_thought_requires_a_thinker(t):
+        given thought(t)
+        prove some owner where thinks(owner, t)
+
+    theorem an_identified_thinker_exists(person, t):
+        given thinks(person, t)
+        prove exists(person)
+
+    given thought(doubt)
+    given thinks(i, doubt)
+
+claim(exists(i))

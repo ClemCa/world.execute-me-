@@ -84,7 +84,7 @@ function headerOf(text: string, line: number, indent: number): Header | undefine
 	const start = tail.lastIndexOf(';') + 1;
 	const statement = tail.slice(start).trim();
 	const column = start + indentation(tail.slice(start));
-	const block = /^(rule|action|when|suppose|repeat)\b.*:$/.exec(statement);
+	const block = /^(rule|action|when|suppose|repeat|recover)\b.*:$/.exec(statement);
 	if (block !== null) {
 		const kind = block[1] === 'action' || block[1] === 'rule'
 			? vscode.SymbolKind.Function

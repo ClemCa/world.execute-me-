@@ -51,6 +51,16 @@
     "body": ["repeat ${1:4}:", "    $0"],
     "description": "Run a body a fixed number of times."
   },
+  "Raise": {
+    "prefix": "raise",
+    "body": "raise ${1:illegal_argument}(${2:argument}) when ${3:argument is command}",
+    "description": "Collapse this timeline when a condition is proved."
+  },
+  "Recover": {
+    "prefix": "recover",
+    "body": ["recover ${1:illegal_argument}(${2:argument}):", "    claim(raised(${1:illegal_argument}(${2:argument})))"],
+    "description": "End a timeline with a separate conclusion about its exception."
+  },
   "Switch": {
     "prefix": "switch",
     "body": "switch ${1:subject.field} from ${2:old} to ${3:new}",

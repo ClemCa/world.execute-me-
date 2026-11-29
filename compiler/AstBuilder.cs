@@ -62,6 +62,10 @@ public static class AstBuilder
     private static Stmt BuildHeader(SyntaxNode node, Source at, List<Stmt> body) => node.Name switch
     {
         "rule_header" => new RuleStmt(at, BuildSignature(Need(node, "signature")), body),
+        "world_header" => new WorldStmt(at, Need(node, "word").Value, body),
+        "entity_header" => new EntityStmt(at, Need(node, "word").Value, body),
+        "theorem_header" => new TheoremStmt(at, BuildSignature(Need(node, "signature")), body),
+        "recover_header" => new RecoverStmt(at, BuildCall(Need(node, "invoke")), body),
         "action_header" => new ActionStmt(at, BuildSignature(Need(node, "signature")), body),
         "when_header" => new WhenStmt(at, BuildCondition(Need(node, "condition")), body),
         "suppose_header" => new SupposeStmt(at, BuildFact(Need(node, "fact")), body),
@@ -72,6 +76,14 @@ public static class AstBuilder
     private static Stmt BuildStatement(SyntaxNode node, Source at) => node.Name switch
     {
         "given_stmt" => new GivenStmt(at, BuildFact(Need(node, "fact"))),
+        "entity_fact" => new EntityFactStmt(at, BuildPredicate("self", node)),
+        "relation_stmt" => new RelationStmt(at, BuildSignature(Need(node, "signature"))),
+        "given_tuple" => new TupleStmt(at, BuildCall(Need(node, "invoke"))),
+        "add_tuple" or "remove_tuple" => new ChangeTupleStmt(at, BuildCall(Need(node, "invoke")), node.Name == "add_tuple"),
+        "prove_stmt" => new ProveStmt(at, BuildCall(Need(node, "invoke")), node.Find("existential")?.Find("word")?.Value),
+        "cases_stmt" => new CasesStmt(at, Need(node, "word").Value, BuildDomain(node)),
+        "tuple_rule" => new TupleRuleStmt(at, Need(node, "tuple_list").FindAll("invoke").Select(BuildCall).ToArray(),
+            BuildCall(node.Child("invoke") ?? throw Missing(node, "conclusion")), node.Find("existential")?.Find("word")?.Value),
         "slot_stmt" => new CellStmt(at, BuildPath(Need(node, "path")), BuildDomain(node),
             BuildValue(node.Child("value") ?? throw Missing(node, "initial value"))),
         "input_stmt" => new CellStmt(at, BuildPath(Need(node, "path")), BuildDomain(node), null),
@@ -80,6 +92,8 @@ public static class AstBuilder
         "requires_stmt" => new RequiresStmt(at, BuildCondition(Need(node, "condition"))),
         "claim_stmt" => new ClaimStmt(at, BuildCondition(Need(node, "condition"))),
         "switch_stmt" => BuildSwitch(node, at),
+        "raise_stmt" => new RaiseStmt(at, BuildCall(Need(node, "invoke")),
+            node.Find("condition") is { } guard ? BuildCondition(guard) : null),
         "emit_stmt" => new EmitStmt(at, BuildCall(Need(node, "invoke"))),
         "transfer" or "invoke" => new InvokeStmt(at, BuildTerm(node)),
         _ => throw new InvalidOperationException($"unexpected statement '{node.Name}'"),
@@ -103,7 +117,11 @@ public static class AstBuilder
 
     private static Fact BuildFact(SyntaxNode node)
     {
-        var path = BuildPath(Need(node, "path"));
+        return BuildPredicate(BuildPath(Need(node, "path")), node);
+    }
+
+    private static Fact BuildPredicate(string path, SyntaxNode node)
+    {
         var clause = Need(node, "predicate").Children.Single();
         var negated = clause.Name is "is_not_clause" or "has_not_clause";
         return clause.Name is "is_clause" or "is_not_clause"
@@ -114,9 +132,13 @@ public static class AstBuilder
     private static Condition BuildCondition(SyntaxNode node) =>
         new(node.FindAll("conjunction").Select(group => group.FindAll("test").Select(BuildTest).ToArray()).ToArray());
 
-    private static Test BuildTest(SyntaxNode node) => node.Children.Single() is { Name: "can_test" } can
-        ? new CanTest(BuildTerm(Need(can, "action_term").Children.Single()))
-        : new FactTest(BuildFact(Need(node, "fact")));
+    private static Test BuildTest(SyntaxNode node) => node.Children.Single().Name switch
+    {
+        "can_test" => new CanTest(BuildTerm(Need(node, "action_term").Children.Single())),
+        "raised_test" => new RaisedTest(BuildCall(Need(node, "invoke"))),
+        "invoke" => new TupleTest(BuildCall(Need(node, "invoke"))),
+        _ => new FactTest(BuildFact(Need(node, "fact"))),
+    };
 
     private static ActionTerm BuildTerm(SyntaxNode node)
     {

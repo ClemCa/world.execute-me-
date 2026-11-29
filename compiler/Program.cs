@@ -63,7 +63,9 @@ internal static class Program
         var module = AstBuilder.Build(lines, diagnostics);
         if (!diagnostics.HasErrors)
         {
-            Checker.Check(module, diagnostics);
+            var checkedModule = Checker.Check(module, diagnostics);
+            foreach (var theorem in checkedModule.ProvenTheorems)
+                Console.WriteLine($"theorem {theorem}: proved");
         }
         if (diagnostics.HasErrors)
         {
@@ -177,7 +179,12 @@ internal static class Program
         var result = evaluator.Evaluate(inputs);
         if (result.Failure is { } failure)
         {
-            Console.Error.WriteLine($"{path}:{failure.At.Line}:{failure.At.Column}: {failure.Message}");
+            var label = failure.Verdict == Verdict.Unproven ? "unproven: " : "";
+            Console.Error.WriteLine($"{path}:{failure.At.Line}:{failure.At.Column}: {label}{failure.Message}");
+        }
+        if (result.Recovery?.Failure is { } recoveryFailure)
+        {
+            Console.Error.WriteLine($"{path}:{recoveryFailure.At.Line}:{recoveryFailure.At.Column}: recovery: {recoveryFailure.Message}");
         }
 
         if (trace)
@@ -195,6 +202,10 @@ internal static class Program
         else
         {
             Console.WriteLine($"world is {VerdictText(result)}");
+            if (result.Recovery is { } recovery)
+            {
+                Console.WriteLine($"recovery is {VerdictText(recovery)}");
+            }
         }
 
         return result.Verdict == Verdict.True ? 0 : 1;
@@ -240,29 +251,33 @@ internal static class Program
 
     private static void PrintDetailed(Execution root, CheckedModule module, IReadOnlyList<Execution>? rehearsals)
     {
-        var output = new Dictionary<string, object?>
-        {
-            ["verdict"] = VerdictText(root),
-            ["state"] = State(root.World),
-            ["truths"] = Truths(root.World),
-            ["events"] = root.Events,
-        };
+        var output = Describe(root);
         if (rehearsals is not null)
         {
-            output["rehearsals"] = rehearsals.Select(branch => new
-            {
-                branch.Id,
-                branch.Parent,
-                premise = branch.Premise.ToString(),
-                verdict = VerdictText(branch),
-                failure = branch.Failure?.Message,
-                state = State(branch.World),
-                truths = Truths(branch.World),
-                events = branch.Events,
-            });
+            output["rehearsals"] = rehearsals.Select(Describe);
         }
         var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         Console.WriteLine(JsonSerializer.Serialize(output, options));
+
+        Dictionary<string, object?> Describe(Execution timeline)
+        {
+            var description = new Dictionary<string, object?>
+            {
+                ["id"] = timeline.Id, ["parent"] = timeline.Parent, ["premise"] = timeline.Premise?.ToString(),
+                ["verdict"] = VerdictText(timeline), ["failure"] = timeline.Failure?.Message,
+                ["state"] = State(timeline.World), ["truths"] = Truths(timeline.World), ["events"] = timeline.Events,
+                ["relationships"] = timeline.World.Relationships.Keys.Order(StringComparer.Ordinal),
+            };
+            if (timeline.Failure?.Reason is { } reason)
+            {
+                description["exception"] = new WorldEvent(reason.Name, reason.Arguments);
+            }
+            if (timeline.Recovery is { } recovery)
+            {
+                description["recovery"] = Describe(recovery);
+            }
+            return description;
+        }
 
         Dictionary<string, string?> State(World world) => module.Cells.Keys.Order(StringComparer.Ordinal)
             .ToDictionary(path => path, path => world.Values.GetValueOrDefault(path), StringComparer.Ordinal);

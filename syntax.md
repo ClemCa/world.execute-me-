@@ -8,7 +8,72 @@ The language distinguishes what the world **supplies**, what **follows** from
 it, and what an actor **does**. A claim checks the result; it cannot supply its
 own evidence.
 
-## Initial state
+## World definitions and proofs
+
+A file may start with one `world name:` block. It describes the starting
+world; it is not a timeline. A `relation` declares positional roles. A
+`given` tuple supplies evidence; merely declaring a role or naming a
+participant does not prove existence. `exists(x)` is built in: an established
+tuple witnesses each of its participants.
+
+```world
+world mind:
+    relation thinks(thinker, thought)
+    given thinks(i, doubt)
+
+    theorem cogito(person, t):
+        given thinks(person, t)
+        prove exists(person)
+
+claim(thinks(i, doubt) and exists(i))
+```
+
+Inside a world, `rule` also accepts a conjunction of relation applications
+implying a relation application. Its parameters are variables, all bound by
+premises. Positive rules add tuples until no new tuple follows. A cycle
+without a base does not prove itself. With no value-generating operations,
+even mutually recursive relations have finite closure. Action cycles are
+checked separately. A closed group of parameterless actions using only calls,
+`when`/`requires` tests on slots, `switch`, and `emit` can be checked as a
+finite state machine. The checker explores each possible entry valuation
+of its referenced slots. Re-entering an active call with the same valuation
+indicates a conditional loop; a failed requirement or switch stops that path,
+while a false `when` skips its body. Unsupported effects, probes or analysis limits in a recursive
+group produce “termination not proved”, not a claim that the program loops.
+The checker also accepts recursive action groups that strictly consume direct
+relationship evidence: no reachable action adds a tuple, and every recursive
+cycle must pass a successful `remove` before descending. This proof uses
+the number of direct tuples, not the number of derived paths.
+
+`wec check` checks each relational theorem **without the world's example
+givens**: its parameters stand for arbitrary participants, and its local
+`given` lines supply the premises. `prove some x where thinks(x, t)` asks
+for a witness rather than a specific name. A successful symbolic derivation
+is valid under substitution, not just for the participants in the example.
+This is a positive implication fragment, not an induction or counting prover.
+An optional `cases vote: ada | ben` inside a theorem restricts that parameter
+to a finite domain. The checker must discharge the goal for **every**
+combination of the listed cases. Parameters without `cases` remain arbitrary.
+
+A rule may require an unnamed participant, e.g.
+`thought(t) => some owner where thinks(owner, t)`. The compiler uses an
+anonymous witness; this does not identify the owner as `i`. Recursive
+relations may reuse existing participants but must not feed newly generated
+witnesses back around a dependency cycle. The build rejects such cycles
+conservatively, including indirect paths through `exists`.
+
+Inside `world`, an `entity i:` record can contain `is private`, `has light`,
+`slot current: AC | DC = AC`, or `input presence: present | gone`. These lower
+to ordinary starting facts and qualified cell paths. Declaring the entity
+explicitly supplies `exists(i)`.
+
+`add edge(a, b)` inserts a direct relationship; `remove edge(a, b)` removes
+direct evidence only. Removing an absent or solely derived tuple fails.
+Both recompute relation closure in the current world and obey ordinary action
+atomicity and rehearsal isolation. Detailed output lists the resulting
+`relationships` separately from unary facts.
+
+## Starting facts and cells
 
 ```world
 given i is lamp
@@ -71,8 +136,8 @@ when can(purr(i, you)):
     purr(i, you)
 ```
 
-`requires` lines go before effects. Effects are `switch`, `emit`, transfers, or
-calls to other actions; action definitions cannot depend on themselves.
+`requires` lines go before effects. Effects include `switch`, `emit`, transfers,
+action calls, and effects guarded by `when`.
 `can(...)` checks the same proposed change as an actual call, without committing
 any state changes or events. An action call either commits its whole change or
 fails, including changes made by nested calls. `emit` records an event, not a
@@ -104,7 +169,19 @@ available by default. The verbs differ:
 A share can become active again if the source regains the property. A transfer
 to oneself still checks presence and possession but makes no change.
 
-## Rehearsals and repetition
+## Timelines, rehearsals, and repetition
+
+A **world** is the current state and its evidence. A **timeline** is an
+execution with its own world, event history, and verdict. The program starts
+on the live timeline. Each `suppose` starts an anonymous child timeline,
+called a **hypothetical** or **rehearsal**. Its premise is an assumption in
+that child, not a conclusion established in its parent.
+
+Indentation alone does not start a timeline. `when` tests existing evidence:
+if its body runs, its changes, events, and any failure belong to the enclosing
+timeline. A skipped `when` produces no alternative history. `repeat` and
+ordinary action calls also stay on the enclosing timeline. An action's
+atomic changes and a `can(...)` probe do not produce a rehearsal verdict.
 
 ```world
 suppose i is circle:
@@ -123,6 +200,32 @@ of the rehearsal. Use `when` instead when the condition needs to hold live.
 `repeat 4:` runs a body four times against the same current world (or the same
 rehearsal, if nested there). Changes remain for the next pass. Emitting the
 same event four times records four occurrences, not four proofs of a fact.
+
+## Collapse and recovery
+
+A terminal `recover reason(args):` belongs directly inside `suppose` or at
+file scope for the live timeline. For example:
+
+```world
+action challenge(sender, listener, argument):
+    raise illegal_argument(sender, listener, argument) when argument is command
+    emit challenged(sender, listener, argument)
+
+suppose instruction is command:
+    challenge(you, i, instruction)
+    recover illegal_argument(you, i, instruction):
+        claim(raised(illegal_argument(you, i, instruction)))
+```
+
+`raise` is a domain exception, unconditional unless guarded by `when`.
+The resolved name and positional values must match the clause exactly.
+An exception stops that timeline as **unproven**. Recovery runs separately
+from the timeline's entry state (before a hypothetical premise), with the
+exception as evidence for `raised(...)`. It inherits neither the abandoned
+changes nor the events; the original history remains inspectable. Its verdict
+does not replace the original. A child exception never triggers a parent's
+recovery. Ordinary check errors, failed claims, and `can` probes do not
+trigger recovery. A recovery cannot recover its own failure.
 
 ## Source layout and scope
 

@@ -50,12 +50,13 @@ try {
         Assert-World ($sample.state.'you.presence' -eq $expectedPresence) 'Rehearsal changed the live input.'
     }
 
-    $main = Invoke-Wec 0 @('run', '--detailed', $mainPath, '--input', 'you.presence=gone', '--input', 'you.departure=witnessed') | ConvertFrom-Json
+    $main = Invoke-Wec 1 @('run', '--detailed', $mainPath, '--input', 'you.presence=gone', '--input', 'you.departure=witnessed') | ConvertFrom-Json
     Assert-World ($main.state.'object.state' -eq 'uninitialized') 'The absent visitor supplied pieces.'
     Assert-World ($main.truths -contains 'me is isolated') 'Departure did not support isolation.'
     Assert-World (@($main.events | Where-Object name -eq 'refrain').Count -eq 5) 'Departure refrain count changed.'
-    Assert-World (@($main.events | Where-Object name -eq 'execution').Count -eq 14) 'Execution refrain count changed.'
-    $main = Invoke-Wec 0 @('run', '--detailed', $mainPath, '--input', 'you.presence=present') | ConvertFrom-Json
+    Assert-World ($main.verdict -eq 'unproven' -and $main.recovery.verdict -eq 'true') 'Collapse and recovery verdicts must be independent.'
+    Assert-World (@($main.recovery.events | Where-Object name -eq 'execution').Count -eq 14) 'Recovery execution refrain count changed.'
+    $main = Invoke-Wec 1 @('run', '--detailed', $mainPath, '--input', 'you.presence=present') | ConvertFrom-Json
     Assert-World ($main.state.'object.state' -eq 'initialized') 'The present visitor could not initialize the object.'
     Assert-World ($main.truths -notcontains 'you has pieces') 'Initialization did not move the pieces.'
     [void](Invoke-Wec 2 @('run', $samplePath, '--input', 'you.presence=maybe'))
@@ -177,6 +178,111 @@ switch you.presence from gone to present
 '@
     [void](Invoke-Wec 1 @('check', $file))
 
+    Write-Program @'
+slot lamp.power: off | on = off
+action reject(x):
+    emit never_committed()
+    raise invalid(x)
+action forward(x):
+    reject(x)
+when can(forward(i)):
+    emit probe_leaked()
+suppose i is eggplant:
+    switch lamp.power from off to on
+    forward(i)
+    emit unreachable()
+    recover invalid(i):
+        claim(raised(invalid(i)) and lamp.power is off)
+        when i is eggplant:
+            emit premise_leaked()
+        claim(i is eggplant)
+suppose i is lamp:
+    raise invalid(i)
+    recover invalid(you):
+        emit wrong_match()
+emit parent_continues()
+recover invalid(i):
+    emit child_bubbled()
+'@
+    $result = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    $branch = $result.rehearsals[0]
+    Assert-World ($result.verdict -eq 'true' -and $null -eq $result.recovery -and
+        @($result.events).Count -eq 1 -and $result.events[0].name -eq 'parent_continues') 'A child exception or probe escaped.'
+    Assert-World ($branch.verdict -eq 'unproven' -and $branch.exception.arguments[0] -eq 'i' -and
+        @($branch.events).Count -eq 0 -and $branch.state.'lamp.power' -eq 'on') 'Nested action lost its reason or leaked effects.'
+    Assert-World ($branch.recovery.verdict -eq 'false' -and $branch.recovery.failure -match 'no evidence for i is eggplant' -and
+        @($branch.recovery.events).Count -eq 0) 'Recovery inherited timeline state or premise.'
+    Assert-World ($null -eq $result.rehearsals[1].recovery) 'Recovery matched the wrong arguments.'
+
+    foreach ($source in @(
+        "recover invalid():`n    emit caught()`nemit continues()",
+        "when i is lamp:`n    recover invalid():`n        emit caught()",
+        "recover invalid():`n    recover invalid():`n        emit caught()"
+    )) {
+        Write-Program $source
+        [void](Invoke-Wec 1 @('check', $file))
+    }
+    foreach ($example in 'cogito', 'components', 'election') {
+        $program = Join-Path $root "examples\$example.world"
+        [void](Invoke-Wec 0 @('check', $program))
+        [void](Invoke-Wec 0 @('run', $program))
+    }
+
+    Write-Program @'
+world links:
+    entity lamp:
+        is private
+        slot power: on | off = on
+    relation edge(x, y)
+    relation path(x, y)
+    given edge(a, b)
+    given edge(b, a)
+    rule seed(x, y):
+        edge(x, y) => path(x, y)
+    rule extend(x, y, z):
+        path(x, y) and edge(y, z) => path(x, z)
+action drain():
+    when lamp.power is on:
+        switch lamp.power from on to off
+        finish()
+action finish():
+    drain()
+drain()
+claim(lamp is private and lamp.power is off and exists(lamp))
+suppose lamp is bright:
+    remove edge(a, b)
+    when path(a, a):
+        emit stale()
+claim(path(a, a))
+'@
+    $result = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ($result.rehearsals[0].verdict -eq 'true' -and @($result.rehearsals[0].events).Count -eq 0) 'Recursive relation survived loss of its base.'
+
+    foreach ($bad in @(
+        "relation r(x)`ngiven r(i)`ntheorem unsound():`n    prove r(i)",
+        "relation r(x)`nrule generate(x):`n    r(x) => some y where r(y)",
+        "relation r(x)`ntheorem identity(x):`n    given r(x)`n    prove exists(i)",
+        "relation r(x)`ntheorem incomplete(x):`n    cases x: ada | ben`n    given r(ada)`n    prove r(x)",
+        "slot lamp.power: on | off = on`naction cycle():`n    when lamp.power is on:`n        switch lamp.power from on to off`n        switch lamp.power from off to on`n        cycle()"
+    )) {
+        Write-Program $bad
+        [void](Invoke-Wec 1 @('check', $file))
+    }
+    Write-Program @'
+relation link(x, y)
+given link(a, b)
+action consume(x, y):
+    when link(x, y):
+        remove link(x, y)
+        again(y, x)
+action again(x, y):
+    consume(x, y)
+consume(a, b)
+when link(a, b):
+    emit stale()
+'@
+    $result = Invoke-Wec 0 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World (@($result.events).Count -eq 0) 'Finite tuple-consuming recursion left a stale link.'
     Write-Output 'World compiler regression tests passed.'
 } finally {
     Remove-Item -LiteralPath @($file, $stderr) -Force -ErrorAction SilentlyContinue

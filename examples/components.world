@@ -1,0 +1,35 @@
+world graph:
+    relation vertex(v)
+    relation edge(start, end)
+    relation reaches(start, end)
+    relation connected(left, right)
+
+    rule reflexive_path(x):
+        vertex(x) => reaches(x, x)
+    rule single_edge(x, y):
+        edge(x, y) => reaches(x, y)
+    rule concatenate(x, y, z):
+        reaches(x, y) and reaches(y, z) => reaches(x, z)
+    rule mutual(x, y):
+        reaches(x, y) and reaches(y, x) => connected(x, y)
+    rule forward_path(x, y):
+        connected(x, y) => reaches(x, y)
+    rule reverse_path(x, y):
+        connected(x, y) => reaches(y, x)
+
+    theorem reflexive(x):
+        given vertex(x)
+        prove connected(x, x)
+    theorem symmetric(x, y):
+        given connected(x, y)
+        prove connected(y, x)
+    theorem transitive(x, y, z):
+        given connected(x, y)
+        given connected(y, z)
+        prove connected(x, z)
+
+    given edge(a, b)
+    given edge(b, c)
+    given edge(c, a)
+
+claim(connected(a, c))

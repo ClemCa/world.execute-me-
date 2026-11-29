@@ -9,6 +9,9 @@ internal sealed class World(CheckedModule module)
     public Dictionary<string, string> Values { get; private init; } = new(StringComparer.Ordinal);
     public Dictionary<Fact, string> Held { get; private init; } = [];
     public HashSet<Share> Shares { get; private init; } = [];
+    public Call? CollapseReason { get; set; }
+    private IReadOnlyDictionary<string, Call> direct = module.Relations.Direct;
+    public IReadOnlyDictionary<string, Call> Relationships { get; private set; } = module.Relations.Initial;
     public IReadOnlyDictionary<Fact, string> Evidence { get; private set; } = new Dictionary<Fact, string>();
 
     public World Fork() => new(module)
@@ -17,7 +20,20 @@ internal sealed class World(CheckedModule module)
         Held = new(Held),
         Shares = new(Shares),
         Evidence = Evidence,
+        CollapseReason = CollapseReason,
+        direct = direct,
+        Relationships = Relationships,
     };
+
+    public bool ChangeTuple(Call tuple, bool add)
+    {
+        var updated = new Dictionary<string, Call>(direct);
+        if (add) updated[tuple.ToString()] = tuple;
+        else if (!updated.Remove(tuple.ToString())) return false;
+        Relationships = module.Relations.Close(updated.Values);
+        direct = updated;
+        return true;
+    }
 
     public string? Refresh()
     {
