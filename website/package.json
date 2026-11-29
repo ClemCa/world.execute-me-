@@ -1,0 +1,17 @@
+{
+  "name": "world-language-docs",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node node_modules/@docusaurus/core/bin/docusaurus.mjs start",
+    "build": "node node_modules/@docusaurus/core/bin/docusaurus.mjs build",
+    "serve": "node node_modules/@docusaurus/core/bin/docusaurus.mjs serve"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "engines": {"node": ">=20"}
+}

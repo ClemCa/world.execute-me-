@@ -1,7 +1,7 @@
 # world.execute(me); for VS Code
 
 Edit, navigate, check, and run `.world` files in VS Code. See the
-[language guide](../syntax.md) for how World programs work, or open
+[language guide](../syntax.md) for how `world.execute(me);` programs work, or open
 [`main.world`](../main.world) to follow the program alongside the
 [lyrics that inspired it](../lyrics.md).
 

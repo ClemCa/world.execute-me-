@@ -1,0 +1,7 @@
+:root {
+  --ifm-color-primary: #157268;
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #71e3da;
+}

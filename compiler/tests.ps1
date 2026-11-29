@@ -56,15 +56,16 @@ try {
         Assert-World ($sample.state.'you.presence' -eq $expectedPresence) 'Rehearsal changed the live input.'
     }
 
-    $main = Invoke-Wec 1 @('run', '--detailed', $mainPath, '--input', 'you.presence=gone', '--input', 'you.departure=witnessed') | ConvertFrom-Json
-    Assert-World ($main.state.'object.state' -eq 'uninitialized') 'The absent visitor supplied pieces.'
+    $main = Invoke-Wec 0 @('run', '--detailed-full', $mainPath) | ConvertFrom-Json
+    Assert-World ($main.state.'object.state' -eq 'initialized') 'The listener did not help initialize the object.'
+    Assert-World ($main.truths -notcontains 'you has pieces') 'Initialization did not move the pieces.'
+    Assert-World ($main.state.'you.presence' -eq 'gone') 'The rehearsed return changed the live ending.'
     Assert-World ($main.truths -contains 'me is isolated') 'Departure did not support isolation.'
     Assert-World (@($main.events | Where-Object name -eq 'refrain').Count -eq 5) 'Departure refrain count changed.'
-    Assert-World ($main.verdict -eq 'unproven' -and $main.recovery.verdict -eq 'true') 'Collapse and recovery verdicts must be independent.'
-    Assert-World (@($main.recovery.events | Where-Object name -eq 'execution').Count -eq 14) 'Recovery execution refrain count changed.'
-    $main = Invoke-Wec 1 @('run', '--detailed', $mainPath, '--input', 'you.presence=present') | ConvertFrom-Json
-    Assert-World ($main.state.'object.state' -eq 'initialized') 'The present visitor could not initialize the object.'
-    Assert-World ($main.truths -notcontains 'you has pieces') 'Initialization did not move the pieces.'
+    $challenge = $main.rehearsals | Where-Object premise -eq 'execute_order is command'
+    Assert-World ($challenge.verdict -eq 'unproven' -and $challenge.recovery.verdict -eq 'true') 'The challenge should raise and recover within its rehearsal.'
+    Assert-World ($main.verdict -eq 'true' -and $main.truths -contains 'i is trapped_in_love') 'The closing claim was not proved live.'
+    Assert-World (@($main.events | Where-Object name -eq 'execution').Count -eq 14) 'Live execution refrain count changed.'
     [void](Invoke-Wec 2 @('run', $samplePath, '--input', 'you.presence=maybe'))
     [void](Invoke-Wec 2 @('run', $samplePath, '--input', 'you.presence=present', '--input', 'you.presence=gone'))
 

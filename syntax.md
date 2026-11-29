@@ -1,9 +1,11 @@
-# World syntax
+# `world.execute(me);` syntax
 
-World is inspired by the song [*world.execute(me);*](lyrics.md).
+New to `world.execute(me);`? Start with the [documentation site and local preview instructions](website/README.md) or read the [first-program tutorial](website/docs/getting-started.md).
+
+The language is inspired by the song [*world.execute(me);*](lyrics.md).
 The lyrics ask what would follow if the narrator were a circle, what the
 narrator can give, and what changes when their current switches from AC to DC.
-World gives those questions different constructs.
+The language gives those questions different constructs.
 
 A program describes what is known, what follows from it, and what can change.
 `given` states a fact, `slot` declares mutable state, and `input` declares an

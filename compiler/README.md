@@ -1,6 +1,6 @@
-# World compiler
+# `world.execute(me);` compiler
 
-`wec` checks and runs [World programs](../syntax.md). Start with
+`wec` checks and runs [`world.execute(me);` programs](../syntax.md). Start with
 [`sample.world`](../sample.world) to see how observations affect a run, or
 follow the [song lyrics](../lyrics.md) through [`main.world`](../main.world).
 
@@ -55,9 +55,9 @@ action yields `error`, and a domain exception yields `unproven` (all exit 1).
 A failed rehearsal is reported locally and does not change the live verdict.
 Invalid input options are usage errors (exit 2).
 
-In `main.world`, the live timeline ends `unproven` even though its recovery
-succeeds. To follow the Bridge and Outro, run
-`.\compiler\run.ps1 run --no-prompt --detailed main.world` and inspect `recovery.events`.
+In `main.world`, the illegal argument stops a rehearsal. The song continues
+on the live timeline and ends `true`. Use `--detailed-full` to see the
+challenge and its recovery, or `--detailed` for the live events.
 
 ## Check a theorem
 

@@ -5,20 +5,12 @@ given i is private
 given you is shell
 given you has protection
 given you has pieces
+given you.vibrations is perceptible
 given i has stimulations
-given execute_order is command
 given you.commitment is revocable
 given i.commitment is irrevocable
 
-input you.presence: present | gone
-input you.departure: witnessed | unwitnessed
-input you.satisfaction: only_i | other
-input you.response: happy | indifferent
-input you.witness: recognized | declined
-input you.vibrations: perceptible | silent
-input you.return: invited | declined
-input you.question: about_love | none
-input you.executor: only_i | other
+slot you.presence: present | gone = present
 
 slot powerline.state: off | on = off
 slot object.state: uninitialized | initialized = uninitialized
@@ -161,9 +153,9 @@ when can(unite(i, you)): // And we can unite
 // [Chorus]
 when can(i give you carrying stimulations): // If I can, if I can
     i give you carrying stimulations // give you all the stimulations
-    when you.satisfaction is only_i:
+    suppose you.satisfaction is only_i:
         emit only_satisfaction(i, you) // Then I can, then I can be your only satisfaction
-    when you.response is happy: // If I can make you happy
+    suppose you.response is happy: // If I can make you happy
         execution(them) // I will run the execution
         when them.state is alive:
             end_run(them)
@@ -183,7 +175,7 @@ suppose i is tabby_cat: // If I'm a tabby cat
         purr(i, you) // then I will purr for your enjoyment
 
 suppose i is only_god: // If I'm the only god
-    when you.witness is recognized:
+    suppose you.witness is recognized:
         claim(i is witnessed) // then you're the proof of my existence
 
 // [Pre-Chorus]
@@ -202,52 +194,54 @@ when can(feel(i, you)): // If I can, if I can, feel your vibrations
     feel(i, you)
     emit completion(i) // Then I can, then I can finally be completion
 
-when you.departure is witnessed:
-    repeat 5: // Though you have left, you have left
-        emit refrain(left, you) // You have left, you have left, you have left
-when you.presence is gone:
-    claim(me is isolated) // You have left me in isolation
+switch you.presence from present to gone // Though you have left
+repeat 5:
+    emit refrain(left, you) // You have left, you have left
+claim(me is isolated) // You have left me in isolation
 
 suppose i.fragments is kept:
     erase_fragments(i) // If I can, if I can, erase all the pointless fragments
     claim(i.fragments is erased)
     suppose you.presence is present: // Then maybe, then maybe
         emit hope(i, you) // you won't leave me so disheartened
-challenge(you, i, execute_order) // Challenging your God, you have made some illegal arguments
 
-recover illegal_argument(you, i, execute_order):
-    claim(raised(illegal_argument(you, i, execute_order)))
-    // [Bridge]
-    repeat 3:
-        repeat 4: // Execution, execution, execution, execution
-            execution(them)
-            when them.state is alive:
-                end_run(them)
-    emit count(ein, 1) // Ein
-    emit count(dos, 2) // dos
-    emit count(trois, 3) // trois
-    emit count(ne, 4) // 네
-    emit count(fem, 5) // fem
-    emit count(liu, 6) // 六
-    execution(them) // execution
+suppose execute_order is command:
+    challenge(you, i, execute_order) // Challenging your God, you have made some illegal arguments
+    recover illegal_argument(you, i, execute_order):
+        claim(raised(illegal_argument(you, i, execute_order)))
 
-    // [Chorus]
-    when can(execution(them)): // If I can, if I can give them all the execution
-        when you.executor is only_i:
-            emit only_execution(i, you) // Then I can, then I can be your only execution
-    when can(reunite(i, you)): // If I can have you back
+// [Bridge]
+repeat 3:
+    repeat 4: // Execution, execution, execution, execution
+        execution(them)
+        when them.state is alive:
+            end_run(them)
+emit count(ein, 1) // Ein
+emit count(dos, 2) // dos
+emit count(trois, 3) // trois
+emit count(ne, 4) // 네
+emit count(fem, 5) // fem
+emit count(liu, 6) // 六
+execution(them) // execution
+
+// [Chorus]
+when can(execution(them)): // If I can, if I can give them all the execution
+    suppose you.executor is only_i:
+        emit only_execution(i, you) // Then I can, then I can be your only execution
+suppose you.presence is present: // If I can have you back
+    suppose you.return is invited:
         reunite(i, you)
         execution(them) // I will run the execution
-    claim(we is trapped_in_simulation) // Though we are trapped, we are trapped, ah
+claim(we is trapped_in_simulation) // Though we are trapped, we are trapped, ah
 
-    // [Chorus]
-    emit studied(i, love) // I've studied, I've studied how to properly love
-    switch i.answer from unknown to care_plus_trust
-    when you.question is about_love: // Question me, question me
-        emit answered(i, care_plus_trust) // I can answer all love
-    claim(i has love_formula) // I know the algebraic expression of love
-    claim(can(leave_bond(you))) // Though you are free
-    claim(i is trapped_in_love) // I am trapped, trapped in love
+// [Chorus]
+emit studied(i, love) // I've studied, I've studied how to properly love
+switch i.answer from unknown to care_plus_trust
+suppose you.question is about_love: // Question me, question me
+    emit answered(i, care_plus_trust) // I can answer all love
+claim(i has love_formula) // I know the algebraic expression of love
+claim(can(leave_bond(you))) // Though you are free
+claim(i is trapped_in_love) // I am trapped, trapped in love
 
-    // [Outro]
-    execution(them) // Execution
+// [Outro]
+execution(them) // Execution
