@@ -1,79 +1,45 @@
 # world.execute(me); for VS Code
 
-Language support for the `world.execute(me);` language described in
-[`../syntax.md`](../syntax.md) and executed by [`../compiler`](../compiler).
+Edit, navigate, check, and run `.world` files in VS Code. See the
+[language guide](../syntax.md) for how World programs work, or open
+[`main.world`](../main.world) to follow the program alongside the
+[lyrics that inspired it](../lyrics.md).
 
-## Editing a World program
+## Write and navigate a program
 
-In `examples/components.world`, Ctrl+click (Cmd+click on macOS) `connected`
-in the final claim to open its relation declaration. Hover to read the
-signature, use **Shift+F12** to see its references, or **F2** to rename it.
-Parameters resolve to the enclosing declaration; existential witnesses resolve
-within their own statement. Events and exceptions navigate to the first `emit`
-or `raise` of that name. The index follows unsaved edits in the current file.
+These editor features work without the compiler and follow unsaved edits in
+the current file.
 
-Use **Ctrl+Space** for keywords, declarations, parameters, dotted cells and
-finite-domain values. Completing an action or relation inserts argument
-placeholders; typing `(` or `,` shows parameter help. These editor features
-work without `wec`. Check and Run still use the compiler.
+- **Write code.** Use **Ctrl+Space** for keywords, declarations, parameters,
+  dotted cells, and finite-domain values. Completing an action or relation
+  inserts argument placeholders; typing `(` or `,` shows parameter help.
+  Completion offers `unknown` in slot initializers and after `from` for
+  slots declared with `= unknown`. After `to`, it offers only domain values.
+- **Inspect a name.** Hover to see a declaration or keyword description.
+  Ctrl+click (Cmd+click on macOS) to go to a definition, or use **Shift+F12**
+  to find references. For example, click `connected` in the final claim in
+  [`examples/components.world`](../examples/components.world) to jump to its
+  relation declaration. Parameters resolve to the enclosing declaration,
+  witnesses to their own statement, and events and exceptions to the first
+  `emit` or `raise` of that name.
+- **Rename a declaration.** Use **F2** on a named action, relation, rule, or
+  theorem to update its references in the file.
+- **Read and organize a file.** Use syntax highlighting, indentation,
+  folding, and the Outline view. Snippets cover declarations, checks,
+  effects, rehearsals, and recovery.
 
-Slot initializer completion offers `unknown`. For a slot such as
-`slot i.gender: F | M = unknown`, completion also offers `unknown` after
-`switch i.gender from`, while `to` only offers domain values.
+## Check and run a program
 
-## Features
+Build [`wec`](../compiler/README.md#run-a-program), then open a `.world` file
+and use **world.execute(me): Check File** or **world.execute(me): Run File**
+from the Command Palette. Both save pending edits before invoking the compiler
+and show its output and any source diagnostics.
 
-| Feature | Details |
-| --- | --- |
-| Highlighting | Line comments, declarations, block keywords, predicates, transfers, calls, numbers, and punctuation. |
-| Snippets | `given`, `slot`, `input`, `rule`, `action`, `claim`, `when`, `suppose`, `repeat`, `switch`, and the three transfers. |
-| Outline | Worlds, entities, relations, theorems, rules, actions, gates, rehearsals, recoveries, repetitions, slots, and inputs. |
-| Folding | Every indented block. |
-| Check | Saves the file and runs `wec check`; `path:line:column:` lines become editor diagnostics. |
-| Run | Saves the file and runs `wec run`. The output channel can show the verdict, the live world, or the live world and its rehearsals. |
+### Supply observations and inspect rehearsals
 
-## Colours
-
-`is` and `has` share the `keyword.operator.predicate.world` scope and default
-to teal (`#4EC9B0`). They are the connective tissue of a fact, so they
-sit apart from the control keywords and the three verbs. Override the scope with
-`editor.tokenColorCustomizations` if you want a different predicate colour.
-
-## Build
-
-```bash
-cd extension
-npm install
-npm run compile        # type-check, then bundle to dist/
-npx @vscode/vsce package --no-dependencies   # optional .vsix
-```
-
-The npm scripts call TypeScript through `node` rather than relying on
-`node_modules/.bin` on `PATH`: this repository's folder name ends with `;`, and
-a `;` in the path splits `PATH` on Windows.
-
-Open `extension/` as the workspace and press **F5** to launch the extension
-host. `sample.world` at the repository root is the canonical program to try.
-
-## Compiler discovery
-
-`world.check` and `world.run` look for `wec.exe` in the usual build locations
-under each workspace folder:
-
-```text
-compiler/bin/Release/net10.0/wec.exe
-compiler/bin/Debug/net10.0/wec.exe
-../compiler/bin/Release/net10.0/wec.exe
-../compiler/bin/Debug/net10.0/wec.exe
-```
-
-Set `world.compilerPath` to point at a specific binary. The extension resolves
-the 8.3 short path on Windows before launching, because CoreCLR rejects an
-application path containing `;` and this repository's folder name ends with one.
-## Observations and rehearsals
-
-Run leaves unspecified observations unknown. To try `sample.world` with a
-present listener and see its rehearsals, add this to your VS Code settings:
+Run leaves unspecified observations unknown. To try
+[`sample.world`](../sample.world) with a present listener and see its
+rehearsals, add this to your VS Code settings:
 
 ```json
 {
@@ -82,10 +48,36 @@ present listener and see its rehearsals, add this to your VS Code settings:
 }
 ```
 
-Change `present` to `gone` to compare the two runs. The `detailed` format
-shows only the live world, and `verdict` is the default.
+Change `present` to `gone` to see the light delivered only in the rehearsal.
+`verdict` is the default output format. `detailed` shows the live state,
+facts, relationships, events, and any recovery as JSON; `detailed-full`
+also includes rehearsals.
 
-## Layout
+### Locate the compiler
+
+The extension looks for `compiler/bin/Release/net10.0/wec.exe` and its Debug
+equivalent from each workspace root and its parent. Set `world.compilerPath`
+to use a specific binary. The extension resolves the Windows 8.3 short path
+before launching because CoreCLR rejects application paths containing `;`.
+
+## Customize highlighting
+
+`is` and `has` share the `keyword.operator.predicate.world` scope and default
+to teal (`#4EC9B0`). Override the scope with `editor.tokenColorCustomizations`
+to change their colour.
+
+## Extension development
+
+```bash
+cd extension
+npm install
+npm run compile        # type-check, then bundle to dist/
+npx @vscode/vsce package --no-dependencies   # optional .vsix
+```
+
+Open `extension/` as the workspace and press **F5** to launch the extension
+host. The npm scripts call TypeScript through `node` because the repository
+folder name ends with `;`, which Windows treats as a separator in `PATH`.
 
 | Path | Purpose |
 | --- | --- |

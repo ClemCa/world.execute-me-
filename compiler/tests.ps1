@@ -34,18 +34,23 @@ function Assert-World([bool]$ok, [string]$message) {
 try {
     $samplePath = Join-Path $root 'sample.world'
     $mainPath = Join-Path $root 'main.world'
-    [void](Invoke-Wec 0 @('check', $samplePath))
+    $sampleCheck = Invoke-Wec 0 @('check', $samplePath)
+    Assert-World ($sampleCheck -match 'theorem delivery_establishes_receipt: proved') 'The sample theorem was not proved.'
     [void](Invoke-Wec 0 @('check', $mainPath))
     foreach ($presence in @('present', 'gone', 'unknown')) {
         $arguments = @('run', '--detailed-full', $samplePath)
         if ($presence -ne 'unknown') { $arguments += @('--input', "you.presence=$presence") }
         $sample = Invoke-Wec 0 $arguments | ConvertFrom-Json
-        Assert-World ($sample.state.'i.current' -eq 'DC') 'The switch did not update i.current.'
-        Assert-World ($sample.truths -notcontains 'you has warmth') 'Shared warmth outlived its rule.'
-        Assert-World ($sample.truths -notcontains 'you has circumference') 'The rehearsal gift escaped.'
-        Assert-World ($sample.rehearsals[1].truths -contains 'you has circumference') 'Missing local rehearsal gift.'
-        Assert-World (($sample.truths -contains 'you has light') -eq ($presence -eq 'present')) 'Live gift ignored presence.'
-        Assert-World (($sample.truths -contains 'i has light') -eq ($presence -ne 'present')) 'Give did not move light.'
+        $delivered = $presence -eq 'present'
+        $rehearsal = $sample.rehearsals[0]
+        Assert-World ($rehearsal.verdict -eq 'true') 'The delivery rehearsal failed.'
+        Assert-World ($rehearsal.truths -contains 'you has light') 'Missing local rehearsal gift.'
+        Assert-World ($rehearsal.relationships -contains 'received_light(you)') 'Missing derived rehearsal receipt.'
+        Assert-World (($sample.truths -contains 'you has light') -eq $delivered) 'Live gift ignored presence.'
+        Assert-World (($sample.truths -contains 'i has light') -eq (-not $delivered)) 'Give did not move light.'
+        Assert-World (($sample.relationships -contains 'delivered(i, you)') -eq $delivered) 'Delivery evidence disagrees with the live gift.'
+        Assert-World (($sample.relationships -contains 'received_light(you)') -eq $delivered) 'Derived receipt disagrees with the live delivery.'
+        Assert-World (@($sample.events | Where-Object name -eq 'light_sent').Count -eq [int]$delivered) 'The probe or rehearsal leaked a live event.'
         $expectedPresence = if ($presence -ne 'unknown') { $presence } else { $null }
         Assert-World ($sample.state.'you.presence' -eq $expectedPresence) 'Rehearsal changed the live input.'
     }
@@ -134,8 +139,10 @@ when i has light or you has light:
     emit cycle()
 archive give i carrying light
 claim(you has light and keeper has light)
+i share you carrying warmth
+claim(you has warmth)
 switch i.current from AC to DC
-when i is radiant:
+when i is radiant or you has warmth:
     emit stale()
 '@
     $world = Invoke-Wec 0 @('run', '--detailed', $file) | ConvertFrom-Json

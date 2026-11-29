@@ -1,77 +1,37 @@
 # World syntax
 
-[`grammar.ct`](grammar.ct) is the source grammar. [`sample.world`](sample.world)
-is the small language example; [`main.world`](main.world) applies the same
-language to the song. [`draft.md`](draft.md) records earlier designs.
+World is inspired by the song [*world.execute(me);*](lyrics.md).
+The lyrics ask what would follow if the narrator were a circle, what the
+narrator can give, and what changes when their current switches from AC to DC.
+World gives those questions different constructs.
 
-The language distinguishes what the world **supplies**, what **follows** from
-it, and what an actor **does**. A claim checks the result; it cannot supply its
-own evidence.
-
-## World definitions and proofs
-
-A file may start with one `world name:` block. It describes the starting
-world; it is not a timeline. A `relation` declares positional roles. A
-`given` tuple supplies evidence; merely declaring a role or naming a
-participant does not prove existence. `exists(x)` is built in: an established
-tuple witnesses each of its participants.
+A program describes what is known, what follows from it, and what can change.
+`given` states a fact, `slot` declares mutable state, and `input` declares an
+observation the caller can supply. A `rule` derives evidence from what
+currently holds. Effects such as `switch` and action calls change the world.
+A `claim` checks for evidence at the point where it runs; it cannot supply
+its own evidence.
 
 ```world
-world mind:
-    relation thinks(thinker, thought)
-    given thinks(i, doubt)
+given i is lamp
+slot i.current: AC | DC = AC
 
-    theorem cogito(person, t):
-        given thinks(person, t)
-        prove exists(person)
+rule warmth_of(x):
+    x is lamp and x.current is AC => x has warmth
 
-claim(thinks(i, doubt) and exists(i))
+claim(i has warmth)
+switch i.current from AC to DC
+claim(i.current is DC and i.current is not AC)
 ```
 
-Inside a world, `rule` also accepts a conjunction of relation applications
-implying a relation application. Its parameters are variables, all bound by
-premises. Positive rules add tuples until no new tuple follows. A cycle
-without a base does not prove itself. With no value-generating operations,
-even mutually recursive relations have finite closure. Action cycles are
-checked separately. A closed group of parameterless actions using only calls,
-`when`/`requires` tests on slots, `switch`, and `emit` can be checked as a
-finite state machine. The checker explores each possible entry valuation
-of its referenced slots. Re-entering an active call with the same valuation
-indicates a conditional loop; a failed requirement or switch stops that path,
-while a false `when` skips its body. Unsupported effects, probes or analysis limits in a recursive
-group produce “termination not proved”, not a claim that the program loops.
-The checker also accepts recursive action groups that strictly consume direct
-relationship evidence: no reachable action adds a tuple, and every recursive
-cycle must pass a successful `remove` before descending. This proof uses
-the number of direct tuples, not the number of derived paths.
-
-`wec check` checks each relational theorem **without the world's example
-givens**: its parameters stand for arbitrary participants, and its local
-`given` lines supply the premises. `prove some x where thinks(x, t)` asks
-for a witness rather than a specific name. A successful symbolic derivation
-is valid under substitution, not just for the participants in the example.
-This is a positive implication fragment, not an induction or counting prover.
-An optional `cases vote: ada | ben` inside a theorem restricts that parameter
-to a finite domain. The checker must discharge the goal for **every**
-combination of the listed cases. Parameters without `cases` remain arbitrary.
-
-A rule may require an unnamed participant, e.g.
-`thought(t) => some owner where thinks(owner, t)`. The compiler uses an
-anonymous witness; this does not identify the owner as `i`. Recursive
-relations may reuse existing participants but must not feed newly generated
-witnesses back around a dependency cycle. The build rejects such cycles
-conservatively, including indirect paths through `exists`.
-
-Inside `world`, an `entity i:` record can contain `is private`, `has light`,
-`slot current: AC | DC = AC`, or `input presence: present | gone`. These lower
-to ordinary starting facts and qualified cell paths. Declaring the entity
-explicitly supplies `exists(i)`.
-
-`add edge(a, b)` inserts a direct relationship; `remove edge(a, b)` removes
-direct evidence only. Removing an absent or solely derived tuple fails.
-Both recompute relation closure in the current world and obey ordinary action
-atomicity and rehearsal isolation. Detailed output lists the resulting
-`relationships` separately from unary facts.
+The first claim succeeds because the lamp is on AC. The switch removes the
+rule's support for warmth, and the last claim checks the new current. To
+follow the lyrics through the full program, read [`main.world`](main.world)
+alongside [`lyrics.md`](lyrics.md). In the smaller [`sample.world`](sample.world),
+a lamp rehearses giving away its light and can make the gift live only if
+the listener is observed to be present. Its theorem proves that a recorded
+delivery establishes receipt for any sender and listener. See the
+[compiler guide](compiler/README.md) to compare the runs.
 
 ## Starting facts and cells
 
@@ -87,32 +47,20 @@ input you.presence: present | gone
 
 - `given` loads a starting fact. `is` describes something; `has` names a
   property. Neither is a statement you can execute later.
-- `= unknown` leaves a slot without an initial value. It reports `null` and
-  proves neither `is F` nor `is not F` until assigned. Use
-  `switch i.gender from unknown to F` for the first assignment. Subsequent
-  switches must match the current value. If `unknown` is explicitly listed
-  in the domain, it remains an ordinary value instead.
-- `slot` declares one mutable value in a finite set. `input` declares a
-  read-only observation supplied by the caller. Until supplied, its value is
-  unknown, not false or `gone`. Pass observations to `wec run` with
-  `--input you.presence=present` (one `--input` per observation).
+- `slot` declares mutable state with a finite domain. The initializer chooses
+  its starting value, or `= unknown` leaves it unassigned if `unknown` is
+  outside the domain. An unassigned slot provides no evidence for either
+  `is F` or `is not F`. If the domain explicitly includes `unknown`, it is
+  an ordinary value.
+- `input` declares a read-only observation supplied by the caller. An omitted
+  input provides no evidence about its value. Use `--input you.presence=present`
+  with `wec run` to supply it. Detailed output represents both an omitted input
+  and an unassigned slot as `null`.
 - A dotted name is a path: `i.current` and `i.vision` are different even though
-  both belong to `i`. Ordinary descriptions such as `i is lamp` are not slots:
-  several descriptions can coexist unless one explicitly negates another.
-- Rules, actions, and initial state declarations belong at the top level and
-  are loaded before the first live statement. `me`, `i`, and `you` are distinct
-  names; writing about `i` does not change `me`.
+  both belong to `i`. Ordinary descriptions such as `i is lamp` can coexist
+  with other descriptions of `i` unless one explicitly negates another.
 
 ## Rules and claims
-
-```world
-rule warmth_of(x):
-    x is lamp and x.current is AC => x has warmth
-
-claim(i has warmth)
-switch i.current from AC to DC
-claim(i.current is DC and i.current is not AC)
-```
 
 A rule is a named, read-only implication. It has one implication line; its
 parameters stand for the first component of a subject path (`x` or `x.current`).
@@ -122,15 +70,26 @@ a slot or input. Rules can use facts proved by other rules. They only support
 their conclusions while the premises hold in the current world. Switching off
 AC removes this rule's support for warmth, not every other possible support.
 
-`claim(...)` checks a condition where it appears. An unproved claim fails; it
-stops the current run or rehearsal without asserting the opposite or editing
-the world. `when condition:` runs its
-body in the current world only when the condition is proved. Conditions combine
-facts and `can(...)` tests with `and` and `or` (`and` binds more tightly).
-`is not` and `has not` test explicit negation; for a known slot or input, a
-different value also proves `is not`. Missing evidence is not negation.
+`claim(...)` checks a condition where it appears. If the condition cannot be
+proved, the claim stops the current run or rehearsal with verdict `false`;
+it does not assert the opposite. `when condition:` runs its body when the
+condition can be proved and skips it otherwise. Conditions combine tests
+with `and` and `or` (`and` binds more tightly).
 
-## Actions
+For ordinary facts, `is not` and `has not` require evidence for the negated
+fact. For a known slot or input, an established value proves `is not` for the
+other values in its domain. Missing evidence proves neither side.
+
+## Effects and actions
+
+`switch path from old to new` updates a mutable slot only if its current value
+is `old` and `new` belongs to the slot's domain. For an unassigned slot, use
+`from unknown` for the first assignment, as in
+`switch i.gender from unknown to F`. Neither `switch` nor an action can
+overwrite an input in the current world.
+
+An `action` names a group of effects. `requires` lines go before effects and
+must all hold for the call to succeed.
 
 ```world
 action purr(actor, listener):
@@ -142,18 +101,13 @@ when can(purr(i, you)):
     purr(i, you)
 ```
 
-`requires` lines go before effects. Effects include `switch`, `emit`, transfers,
-action calls, and effects guarded by `when`.
-`can(...)` checks the same proposed change as an actual call, without committing
-any state changes or events. An action call either commits its whole change or
-fails, including changes made by nested calls. `emit` records an event, not a
-fact. `purr_for(i, you)` is something `i` did; it does not establish that `you`
-enjoyed it.
+An action call commits its state changes and events together, including
+those of nested calls. If it fails, none of those effects commit. `can(...)`
+tests whether an action or transfer would succeed in the current world
+without committing any changes or events. `emit` records an event such as
+`purr_for(i, you)`; it does not establish that `you` enjoyed it.
 
-`switch path from old to new` updates a mutable slot only if its current value
-is `old` and `new` belongs to the slot's domain. The outgoing value can appear
-in the trace but is no longer current. Neither `switch` nor an action can
-overwrite an input.
+### Transfers
 
 Built-in transfers name their payload at the point of use:
 
@@ -189,7 +143,16 @@ timeline. A skipped `when` produces no alternative history. `repeat` and
 ordinary action calls also stay on the enclosing timeline. An action's
 atomic changes and a `can(...)` probe do not produce a rehearsal verdict.
 
+The lyric “If I'm a circle” is a premise to try. This example assumes both
+that `i` is a circle and that `you` are present, then checks what follows
+from granting the circumference.
+
 ```world
+rule circumference_of(x):
+    x is circle => x has circumference
+
+input you.presence: present | gone
+
 suppose i is circle:
     suppose you.presence is present:
         i grant you carrying circumference
@@ -233,6 +196,118 @@ does not replace the original. A child exception never triggers a parent's
 recovery. Ordinary check errors, failed claims, and `can` probes do not
 trigger recovery. A recovery cannot recover its own failure.
 
+## World and entity declarations
+
+A file may begin with one `world name:` block containing declarations. The
+block describes the starting world; it creates neither a separate timeline
+nor a namespace. Declarations at file scope and inside `world` are loaded
+before live execution.
+
+```world
+world simulation:
+    entity i:
+        is private
+        has light
+        slot current: AC | DC = AC
+    entity you:
+        input presence: present | gone
+
+claim(exists(i) and i has light)
+```
+
+An `entity` belongs inside `world`. Its predicates become starting facts,
+its cells get qualified paths such as `i.current`, and the declaration itself
+supplies `exists(i)`.
+
+## Relations and theorems
+
+### Evidence about multiple participants
+
+A `relation` defines the number and order of a tuple's arguments. A `given`
+tuple supplies direct evidence; declaring a relation or mentioning a name
+does not itself establish a tuple. Every established tuple proves the built-in
+`exists(...)` for each of its arguments.
+
+```world
+relation edge(start, end)
+relation reaches(start, end)
+
+given edge(a, b)
+given edge(b, c)
+
+rule single_edge(x, y):
+    edge(x, y) => reaches(x, y)
+rule concatenate(x, y, z):
+    reaches(x, y) and reaches(y, z) => reaches(x, z)
+
+claim(reaches(a, c) and exists(c))
+```
+
+A relational rule matches all its premises, binding every parameter on the
+left, and derives the tuple on the right. Rules run until no new tuples
+follow. Recursive rules can build on established tuples; a cycle with no
+supporting evidence produces nothing.
+
+`add edge(a, b)` inserts direct evidence and `remove edge(a, b)` removes it.
+Removing an absent or solely derived tuple fails. Either effect recomputes
+the derived relationships in the current world and obeys the same action
+atomicity and rehearsal isolation as other effects. Detailed output lists
+the resulting `relationships` separately from ordinary facts.
+
+### Witnesses and proof goals
+
+```world
+relation thought(t)
+relation thinks(thinker, t)
+
+rule ownership(t):
+    thought(t) => some owner where thinks(owner, t)
+
+theorem a_thought_requires_a_thinker(t):
+    given thought(t)
+    prove some owner where thinks(owner, t)
+```
+
+The rule derives a tuple with an anonymous witness for `owner`. It establishes
+that someone thinks `t` without identifying that person as a particular named
+participant. `prove some owner where thinks(owner, t)` asks for any witness
+that satisfies the goal.
+
+A theorem has local relational `given` premises and ends with one `prove`
+goal. The compiler checks it using the relational rules and those local
+premises, independently of the world's starting facts. Parameters stand for
+arbitrary participants unless restricted by `cases`, for example
+`cases vote: ada | ben`. The goal must hold for every combination of the
+listed cases. The proof mechanism checks positive relational implications;
+it does not provide induction or counting.
+
+See [existence and ownership](examples/cogito.world),
+[mutual reachability](examples/components.world), and
+[election properties](examples/election.world) for runnable examples.
+
+## Termination checks
+
+Relational rules that reuse existing participants reach a finite closure.
+Rules that generate witnesses are checked conservatively: a rule's
+conclusion must not feed back into one of its own premises, including through
+an indirect dependency on `exists`.
+
+The compiler can establish termination for two kinds of recursive actions:
+
+- **Finite-slot actions.** A closed group of parameterless actions using only
+  calls, `when` and `requires` tests on slots, `switch`, and `emit` can be
+  checked as a finite state machine. The checker explores each possible
+  entry valuation of the referenced slots. Re-entering an active call with
+  the same valuation indicates a conditional loop. A failed requirement or
+  switch stops that path; a false `when` skips its body.
+- **Tuple-consuming actions.** Every recursive cycle must pass a successful
+  `remove` before descending, and no reachable action may `add` a tuple.
+  Each such step reduces the number of direct tuples, regardless of how
+  many relationships remain derivable.
+
+If a recursive group's effects, probes, or analysis limits prevent a proof,
+the checker reports “termination not proved.”
+
 ## Source layout and scope
 
 - A trailing `:` opens an indented block. Each statement fits on one physical
@@ -244,8 +319,8 @@ trigger recovery. A recovery cannot recover its own failure.
   non-negative integers (leading zeroes don't change the value). `repeat` counts
   range from zero to 2,147,483,647.
 - Action and event arguments are positional. An action parameter can be used
-  in an effect or as the first component of a path. Rules do not call actions.
-- The old `assert`, `if`, claim blocks, implicit carry, and `permanent` syntax
-  are not part of this grammar. Proof labels, forcing and retracting proofs,
-  delayed delivery, and implicit promotion between worlds remain design
-  questions, not hidden behavior of the new constructs.
+  in an effect or as the first component of a path. Names such as `me`, `i`,
+  and `you` are distinct.
+
+[`grammar.ct`](grammar.ct) defines the parser grammar.
+[`draft.md`](draft.md) is the design archive.

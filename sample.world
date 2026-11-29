@@ -1,38 +1,36 @@
-// A small world: a lamp can make a gift, but it cannot make you be here.
-// Pass --input you.presence=present or --input you.presence=gone to compare.
+// A lamp can give you its light, but it cannot make you be here.
+// Try --input you.presence=present, --input you.presence=gone, or neither.
 
-given me is reference
-given i is lamp
-given i has light
-given you is shell
+world lamp_and_listener:
+    entity i:
+        is lamp
+        has light
 
-slot i.current: AC | DC = AC
-input you.presence: present | gone
+    entity you:
+        input presence: present | gone
 
-rule warmth_of(x):
-    x is lamp and x.current is AC => x has warmth
+    relation delivered(sender, listener)
+    relation received_light(listener)
 
-rule circumference_of(x):
-    x is circle => x has circumference
+    rule receipt_of(sender, listener):
+        delivered(sender, listener) => received_light(listener)
 
-rule a_light(x):
-    x has light and x has warmth => x is light
+    theorem delivery_establishes_receipt(sender, listener):
+        given delivered(sender, listener)
+        prove received_light(listener)
 
-action greet(actor, listener):
-    requires listener.presence is present
-    emit greeted(actor, listener)
+    action send_light(sender, listener):
+        sender give listener carrying light
+        add delivered(sender, listener)
+        emit light_sent(sender, listener)
 
-// Try another description and a present listener without making either live.
-suppose i is circle:
-    suppose you.presence is present:
-        i grant you carrying circumference
-        claim(you has circumference)
+// Rehearse with a present listener, even if the caller hasn't seen one.
+suppose you.presence is present:
+    send_light(i, you)
+    claim(received_light(you) and you has light)
 
-when can(greet(i, you)):
-    greet(i, you)
-    i give you carrying light
-    i share you carrying warmth
-    claim(you is light)
-
-switch i.current from AC to DC
-claim(i.current is DC and i.current is not AC)
+// The lamp still has its light in the live world.
+claim(i has light)
+when can(send_light(i, you)):
+    send_light(i, you)
+    claim(received_light(you) and you has light)

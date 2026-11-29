@@ -1,52 +1,67 @@
 # World compiler
 
-`wec` parses, checks, and runs programs in the language described in
-[`syntax.md`](../syntax.md). [`sample.world`](../sample.world) is the small
-working example; [`main.world`](../main.world) is the song interpretation.
+`wec` checks and runs [World programs](../syntax.md). Start with
+[`sample.world`](../sample.world) to see how observations affect a run, or
+follow the [song lyrics](../lyrics.md) through [`main.world`](../main.world).
 
-[`examples/cogito.world`](../examples/cogito.world) checks existence from
-ownership, [`examples/components.world`](../examples/components.world) checks
-mutual reachability, and [`examples/election.world`](../examples/election.world)
-checks fairness properties for three-ballot majority and a two-ballot tie. `check`
-discharges the theorem goals. `run` also tests the concrete starting data.
-
-## Build and run
+## Run a program
 
 From the repository root, with the .NET 10 SDK:
 
 ```powershell
 dotnet build compiler\WorldCompiler.csproj -c Release
-.\compiler\run.ps1 check main.world
+.\compiler\run.ps1 check sample.world
 .\compiler\run.ps1 run --detailed-full --trace --input you.presence=present sample.world
-.\compiler\tests.ps1
 ```
 
-`run.ps1` resolves the 8.3 short path on Windows: CoreCLR rejects application
-paths containing `;`, and this repository's folder name ends with one. It builds
-if the executable is missing; rebuild explicitly after changing the compiler or
-grammar.
+Change the observation to `you.presence=gone`, or omit it. The rehearsal
+assumes the listener is present and delivers the light in all three runs.
+Only `present` lets the live action deliver the light. `check` proves the
+sample's theorem that delivery implies receipt for any sender and listener.
+During `run`, that same rule derives `received_light(you)` only in timelines
+where a delivery actually occurs.
 
 ## Commands
 
 | Command | Result |
 | --- | --- |
-| `check <file>` | Parses and checks declarations, scopes, types of slot values, and calls. |
-| `ast <file>` | Prints the parsed program for debugging. |
-| `run <file>` | Prints the live verdict (`true`, `false`, `error`, or `unproven`) and, when present, a separate recovery verdict. |
+| `check <file>` | Checks declarations, scopes, cell values, calls, and theorem goals without running the program. |
+| `run <file>` | Checks the program and executes it against its starting evidence. Prints the live verdict and any separate recovery verdict. |
 | `run --input path=value <file>` | Supplies a declared observation; repeat for additional inputs. |
-| `run --detailed <file>` | JSON: verdict, current slot and input values (`null` for an unassigned slot or an omitted input), ordinary facts, and live events. |
+| `run --detailed <file>` | JSON: verdict, state, facts, relationships, events, and any recovery. An unassigned slot or omitted input appears as `null`. |
 | `run --detailed-full <file>` | Detailed JSON plus separate results for rehearsals, including failed ones. |
 | `run --trace <file>` | Writes an execution trace and evidence for checks to stderr. |
+| `ast <file>` | Prints the parsed program for debugging. |
 
-A failed live `claim` yields `false`; a failed live action yields `error`. Both
-return a nonzero exit status. A failed rehearsal is reported locally and does
-not change the live verdict. Invalid input options are usage errors.
+## Read the verdict
 
-A live `raise` yields `unproven` and exit code 1 even if its recovery succeeds.
-This is intentional in `main.world`: inspect `recovery.events` for the Bridge
-and Outro. Detailed output keeps the original and recovery histories separate.
+A run that finishes without a live failure returns `true` (exit 0). A claim
+that cannot be proved yields `false`, an execution failure such as a failed
+action yields `error`, and a domain exception yields `unproven` (all exit 1).
+A failed rehearsal is reported locally and does not change the live verdict.
+Invalid input options are usage errors (exit 2).
 
-## Implementation
+In `main.world`, the live timeline ends `unproven` even though its recovery
+succeeds. To follow the Bridge and Outro, run
+`.\compiler\run.ps1 run --detailed main.world` and inspect `recovery.events`.
+
+## Check a theorem
+
+Use `check` to verify goals from their local premises without executing the
+program. Use `run` to also test the concrete starting data.
+
+- [`examples/cogito.world`](../examples/cogito.world): existence from ownership.
+- [`examples/components.world`](../examples/components.world): mutual reachability.
+- [`examples/election.world`](../examples/election.world): fairness properties
+  for a three-ballot majority and a two-ballot tie.
+
+## Compiler development
+
+Run `.\compiler\tests.ps1` from the repository root after building.
+`run.ps1` builds if the executable is missing. Rebuild explicitly after
+changing the compiler or grammar. The script uses the Windows 8.3 short path
+because CoreCLR rejects application paths containing `;`, and the
+repository's folder name ends with one.
 
 1. `Syntax.cs` parses physical lines with ClemToken and [`grammar.ct`](../grammar.ct).
 2. `AstBuilder.cs` builds the AST and nests blocks by indentation.
