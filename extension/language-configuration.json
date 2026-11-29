@@ -13,7 +13,7 @@
   ],
   "wordPattern": "[A-Za-z_][A-Za-z0-9_]*",
   "indentationRules": {
-    "increaseIndentPattern": "^[^/]*\\b(?:rule|action|when|suppose|repeat|recover)\\b[^/]*:\\s*(?://.*)?$"
+    "increaseIndentPattern": "^[^/]*\\b(?:world|entity|theorem|rule|action|when|suppose|repeat|recover)\\b[^/]*:\\s*(?://.*)?$"
   },
   "folding": {
     "offSide": true

@@ -84,12 +84,17 @@ function headerOf(text: string, line: number, indent: number): Header | undefine
 	const start = tail.lastIndexOf(';') + 1;
 	const statement = tail.slice(start).trim();
 	const column = start + indentation(tail.slice(start));
-	const block = /^(rule|action|when|suppose|repeat|recover)\b.*:$/.exec(statement);
+	const block = /^(world|entity|theorem|rule|action|when|suppose|repeat|recover)\b.*:$/.exec(statement);
 	if (block !== null) {
-		const kind = block[1] === 'action' || block[1] === 'rule'
+		const kind = block[1] === 'world' ? vscode.SymbolKind.Module
+			: block[1] === 'entity' ? vscode.SymbolKind.Object
+			: ['action', 'rule', 'theorem'].includes(block[1])
 			? vscode.SymbolKind.Function
 			: vscode.SymbolKind.Event;
 		return { line, indent, column, label: statement.slice(0, -1), block: true, detail: block[1], kind };
+	}
+	if (/^relation\b/.test(statement)) {
+		return {line, indent, column, label: statement, block: false, detail: 'relation', kind: vscode.SymbolKind.Interface};
 	}
 
 	const declaration = /^(slot|input)\s+([A-Za-z_][A-Za-z0-9_.]*)\s*:\s*(.+)$/.exec(statement);

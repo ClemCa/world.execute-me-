@@ -283,6 +283,23 @@ when link(a, b):
 '@
     $result = Invoke-Wec 0 @('run', '--detailed', $file) | ConvertFrom-Json
     Assert-World (@($result.events).Count -eq 0) 'Finite tuple-consuming recursion left a stale link.'
+    Write-Program @'
+slot i.gender: F | M = unknown
+slot i.literal: unknown | F = unknown
+claim(i.literal is unknown)
+when i.gender is F or i.gender is not F:
+    emit guessed()
+suppose i.literal is F:
+    switch i.gender from unknown to M
+    claim(i.gender is M)
+'@
+    $result = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ($null -eq $result.state.'i.gender' -and @($result.events).Count -eq 0) 'Unknown slot supplied evidence.'
+    Assert-World ($result.rehearsals[0].state.'i.gender' -eq 'M') 'First assignment failed inside rehearsal.'
+    Write-Program "slot x: A | B = unknown`nswitch x from unknown to A`nswitch x from unknown to B"
+    [void](Invoke-Wec 1 @('run', $file))
+    Write-Program "slot x: A | B = unknown`nswitch x from A to unknown"
+    [void](Invoke-Wec 1 @('check', $file))
     Write-Output 'World compiler regression tests passed.'
 } finally {
     Remove-Item -LiteralPath @($file, $stderr) -Force -ErrorAction SilentlyContinue

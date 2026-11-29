@@ -46,7 +46,7 @@
       "patterns": [
         {
           "name": "storage.type.world",
-          "match": "\\b(?:given|slot|input|rule|action)\\b"
+          "match": "\\b(?:world|entity|relation|theorem|given|slot|input|rule|action)\\b"
         }
       ]
     },
@@ -54,7 +54,7 @@
       "patterns": [
         {
           "name": "keyword.other.directive.world",
-          "match": "\\b(?:requires|switch|from|to|emit|raise)\\b"
+          "match": "\\b(?:cases|prove|some|where|add|remove|requires|switch|from|to|emit|raise)\\b"
         }
       ]
     },
@@ -62,7 +62,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.world",
-          "match": "\\b(?:claim|can|raised)\\b(?=\\s*\\()"
+          "match": "\\b(?:exists|claim|can|raised)\\b(?=\\s*\\()"
         }
       ]
     },

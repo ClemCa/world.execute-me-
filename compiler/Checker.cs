@@ -160,7 +160,7 @@ public sealed class Checker(Diagnostics diagnostics)
         {
             Error(cell.At, $"duplicate value in domain of '{cell.Path}'");
         }
-        if (cell.Initial is { } initial && !cell.Domain.Contains(initial))
+        if (cell.Initial is { } initial && !cell.StartsUnknown && !cell.Domain.Contains(initial))
         {
             Error(cell.At, $"initial value '{initial}' is outside the domain of '{cell.Path}'");
         }
@@ -343,7 +343,8 @@ public sealed class Checker(Diagnostics diagnostics)
                 }
                 else
                 {
-                    CheckValue(cell, change.From, change.At, parameters);
+                    if (!(cell.StartsUnknown && change.From == "unknown"))
+                        CheckValue(cell, change.From, change.At, parameters);
                     CheckValue(cell, change.To, change.At, parameters);
                 }
                 return true;

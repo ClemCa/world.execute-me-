@@ -3,9 +3,23 @@
 Language support for the `world.execute(me);` language described in
 [`../syntax.md`](../syntax.md) and executed by [`../compiler`](../compiler).
 
-The language has a fixed grammar, so highlighting is declarative: a TextMate
-grammar owns the colours and a small runtime adds the parts a grammar cannot
-express — the outline, folding, and commands that call `wec`.
+## Editing a World program
+
+In `examples/components.world`, Ctrl+click (Cmd+click on macOS) `connected`
+in the final claim to open its relation declaration. Hover to read the
+signature, use **Shift+F12** to see its references, or **F2** to rename it.
+Parameters resolve to the enclosing declaration; existential witnesses resolve
+within their own statement. Events and exceptions navigate to the first `emit`
+or `raise` of that name. The index follows unsaved edits in the current file.
+
+Use **Ctrl+Space** for keywords, declarations, parameters, dotted cells and
+finite-domain values. Completing an action or relation inserts argument
+placeholders; typing `(` or `,` shows parameter help. These editor features
+work without `wec`. Check and Run still use the compiler.
+
+Slot initializer completion offers `unknown`. For a slot such as
+`slot i.gender: F | M = unknown`, completion also offers `unknown` after
+`switch i.gender from`, while `to` only offers domain values.
 
 ## Features
 
@@ -13,7 +27,7 @@ express — the outline, folding, and commands that call `wec`.
 | --- | --- |
 | Highlighting | Line comments, declarations, block keywords, predicates, transfers, calls, numbers, and punctuation. |
 | Snippets | `given`, `slot`, `input`, `rule`, `action`, `claim`, `when`, `suppose`, `repeat`, `switch`, and the three transfers. |
-| Outline | Rules, actions, gates, rehearsals, repetitions, slots, and inputs. |
+| Outline | Worlds, entities, relations, theorems, rules, actions, gates, rehearsals, recoveries, repetitions, slots, and inputs. |
 | Folding | Every indented block. |
 | Check | Saves the file and runs `wec check`; `path:line:column:` lines become editor diagnostics. |
 | Run | Saves the file and runs `wec run`. The output channel can show the verdict, the live world, or the live world and its rehearsals. |
@@ -79,7 +93,8 @@ shows only the live world, and `verdict` is the default.
 | `language-configuration.json` | Comments, brackets, indentation, off-side folding. |
 | `syntaxes/world.tmLanguage.json` | TextMate grammar for `source.world`. |
 | `snippets/world.json` | Snippet definitions. |
-| `src/extension.ts` | Activation; registers the two feature modules. |
+| `src/extension.ts` | Activation and provider registration. |
+| `src/editor.ts`, `src/symbols.ts` | Editor providers and file-local symbol index. |
 | `src/outline.ts` | Document symbols and folding ranges. |
 | `src/compiler.ts` | `check` / `run` commands and diagnostics. |
 | `esbuild.js` | Bundles `src/extension.ts` to `dist/extension.js`. |

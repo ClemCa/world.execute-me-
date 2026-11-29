@@ -102,6 +102,7 @@ $kw_where: where(?![a-zA-Z0-9_])
 
 # Data, entailment, and checks
 @given_stmt: $[kw_given] @fact
+# Out-of-domain `unknown` in the initializer denotes a slot with no value yet.
 @slot_stmt: $[kw_slot] @path $[colon] @domain = @value
 @input_stmt: $[kw_input] @path $[colon] @domain
 @domain: @value (| @value)*

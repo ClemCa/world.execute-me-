@@ -33,7 +33,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         var initial = root.World.Fork();
         foreach (var cell in module.Cells.Values)
         {
-            if (cell.Initial is { } value || inputs.TryGetValue(cell.Path, out value))
+            if (!cell.StartsUnknown && (cell.Initial is { } value || inputs.TryGetValue(cell.Path, out value)))
             {
                 initial.Values.Add(cell.Path, value);
             }
@@ -218,13 +218,14 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         {
             return Error(change.At, $"'{path}' is not a mutable slot");
         }
-        if (!cell.Domain.Contains(from) || !cell.Domain.Contains(to))
+        if ((!cell.Domain.Contains(from) && !(cell.StartsUnknown && from == "unknown")) || !cell.Domain.Contains(to))
         {
             return Error(change.At, $"switch values must belong to the domain of '{path}'");
         }
-        if (world.Values[path] != from)
+        var current = world.Values.GetValueOrDefault(path, "unknown");
+        if (current != from)
         {
-            return Error(change.At, $"cannot switch '{path}' from {from}: current value is {world.Values[path]}");
+            return Error(change.At, $"cannot switch '{path}' from {from}: current value is {current}");
         }
         world.Values[path] = to;
         if (world.Refresh() is { } conflict)

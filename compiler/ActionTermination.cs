@@ -72,7 +72,8 @@ internal static class ActionTermination
                 return;
             }
             var path = slots[index];
-            foreach (var value in cells[path].Domain)
+            var cell = cells[path];
+            foreach (var value in cell.StartsUnknown ? cell.Domain.Append("unknown") : cell.Domain)
             {
                 values[path] = value;
                 Explore(index + 1);
@@ -101,7 +102,8 @@ internal static class ActionTermination
         bool Run(List<Stmt> body, Dictionary<string, string> state)
         {
             bool Proven(Condition condition) => condition.Alternatives.Any(group => group.Cast<FactTest>()
-                .All(t => (state[t.Fact.Subject] == t.Fact.Value) != t.Fact.Negated));
+                .All(t => !(cells[t.Fact.Subject].StartsUnknown && state[t.Fact.Subject] == "unknown")
+                    && (state[t.Fact.Subject] == t.Fact.Value) != t.Fact.Negated));
             foreach (var stmt in body)
             {
                 switch (stmt)

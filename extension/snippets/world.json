@@ -1,4 +1,24 @@
 {
+  "World": {
+    "prefix": "world",
+    "body": ["world ${1:name}:", "    $0"]
+  },
+  "Entity": {
+    "prefix": "entity",
+    "body": ["entity ${1:name}:", "    is ${2:kind}"]
+  },
+  "Relation": {
+    "prefix": "relation",
+    "body": "relation ${1:edge}(${2:start}, ${3:end})"
+  },
+  "Theorem": {
+    "prefix": "theorem",
+    "body": ["theorem ${1:participant_exists}(${2:x}):", "    given ${3:vertex}($2)", "    prove exists($2)"]
+  },
+  "Existential proof goal": {
+    "prefix": "prove-some",
+    "body": "prove some ${1:w} where ${2:edge}(${3:x}, $1)"
+  },
   "Given": {
     "prefix": "given",
     "body": "given ${1:subject} is ${2:value}",

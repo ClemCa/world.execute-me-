@@ -81,11 +81,17 @@ given i has light
 given you is shell
 
 slot i.current: AC | DC = AC
+slot i.gender: F | M = unknown
 input you.presence: present | gone
 ```
 
 - `given` loads a starting fact. `is` describes something; `has` names a
   property. Neither is a statement you can execute later.
+- `= unknown` leaves a slot without an initial value. It reports `null` and
+  proves neither `is F` nor `is not F` until assigned. Use
+  `switch i.gender from unknown to F` for the first assignment. Subsequent
+  switches must match the current value. If `unknown` is explicitly listed
+  in the domain, it remains an ordinary value instead.
 - `slot` declares one mutable value in a finite set. `input` declares a
   read-only observation supplied by the caller. Until supplied, its value is
   unknown, not false or `gone`. Pass observations to `wec run` with

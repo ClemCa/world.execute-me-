@@ -19,6 +19,7 @@ public sealed record GivenStmt(Source At, Fact Fact) : Stmt(At);
 public sealed record CellStmt(Source At, string Path, string[] Domain, string? Initial) : Stmt(At)
 {
     public bool IsInput => Initial is null;
+    public bool StartsUnknown => Initial == "unknown" && !Domain.Contains("unknown");
 }
 
 public sealed record RuleStmt(Source At, Signature Signature, List<Stmt> Body) : Stmt(At);

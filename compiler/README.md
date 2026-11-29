@@ -34,7 +34,7 @@ grammar.
 | `ast <file>` | Prints the parsed program for debugging. |
 | `run <file>` | Prints the live verdict (`true`, `false`, `error`, or `unproven`) and, when present, a separate recovery verdict. |
 | `run --input path=value <file>` | Supplies a declared observation; repeat for additional inputs. |
-| `run --detailed <file>` | JSON: verdict, current slot and input values (`null` if unknown), ordinary facts, and live events. |
+| `run --detailed <file>` | JSON: verdict, current slot and input values (`null` for an unassigned slot or an omitted input), ordinary facts, and live events. |
 | `run --detailed-full <file>` | Detailed JSON plus separate results for rehearsals, including failed ones. |
 | `run --trace <file>` | Writes an execution trace and evidence for checks to stderr. |
 

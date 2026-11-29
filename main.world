@@ -13,7 +13,7 @@ given i.commitment is irrevocable
 input you.presence: present | gone
 input you.departure: witnessed | unwitnessed
 input you.satisfaction: only_i | other
-input you.response: delighted | indifferent
+input you.response: happy | indifferent
 input you.witness: recognized | declined
 input you.vibrations: perceptible | silent
 input you.return: invited | declined
@@ -24,8 +24,8 @@ slot powerline.state: off | on = off
 slot object.state: uninitialized | initialized = uninitialized
 slot i.current: standby | AC | DC = standby
 slot i.vision: sighted | blind = sighted
-slot i.gender: unset | F | M = unset
-slot i.role: unset | S | M = unset
+slot i.gender: F | M = unknown
+slot i.role: S | M = unknown
 slot we.era: present_day | AD | BC = present_day
 slot day.phase: AM | PM = AM
 slot i.fragments: kept | erased = kept
@@ -33,7 +33,7 @@ slot them.state: alive | dead = alive
 slot simulation.exit: sealed | open = sealed
 slot you.bond: attached | released = attached
 slot i.bond: attached | released = attached
-slot i.answer: unset | care_plus_trust = unset
+slot i.answer: care_plus_trust = unknown
 
 rule dimension_of(x):
     x is set_of_points => x has dimension
@@ -127,10 +127,8 @@ action challenge(speaker, listener, argument):
 // [Intro]
 switch powerline.state from off to on // Switch on the power line
 claim(you has protection) // remember to put on protection
-// Lay down your pieces and let's begin object creation
-when can(lay_out_pieces(you, i)):
-    // Fill in my data, parameters, initialization
-    lay_out_pieces(you, i)
+when can(lay_out_pieces(you, i)): // Lay down your pieces and let's begin object creation
+    lay_out_pieces(you, i) // -> Fill in my data, parameters, initialization
 emit begin_simulation(me) // Setup our new world and let's begin the simulation
 
 // [Verse 1]
@@ -165,7 +163,7 @@ when can(i give you carrying stimulations): // If I can, if I can
     i give you carrying stimulations // give you all the stimulations
     when you.satisfaction is only_i:
         emit only_satisfaction(i, you) // Then I can, then I can be your only satisfaction
-    when you.response is delighted: // If I can make you happy
+    when you.response is happy: // If I can make you happy
         execution(them) // I will run the execution
         when them.state is alive:
             end_run(them)
@@ -183,19 +181,18 @@ suppose i is tomato: // If I'm a tomato
 suppose i is tabby_cat: // If I'm a tabby cat
     when can(purr(i, you)):
         purr(i, you) // then I will purr for your enjoyment
-        // Purring for you does not prove that you enjoyed it.
 
 suppose i is only_god: // If I'm the only god
     when you.witness is recognized:
         claim(i is witnessed) // then you're the proof of my existence
 
 // [Pre-Chorus]
-switch i.gender from unset to F // Switch my gender to F
+switch i.gender from unknown to F // Switch my gender to F
 switch i.gender from F to M // to M
 when you.presence is present:
     emit whatever(you, AM, PM) // And then do whatever from AM to PM
 switch day.phase from AM to PM
-switch i.role from unset to S // Oh, switch my role to S
+switch i.role from unknown to S // Oh, switch my role to S
 switch i.role from S to M // to M
 when can(enter_trance(i, you)):
     enter_trance(i, you) // So we can enter the trance, the trance
@@ -207,8 +204,7 @@ when can(feel(i, you)): // If I can, if I can, feel your vibrations
 
 when you.departure is witnessed:
     repeat 5: // Though you have left, you have left
-        // You have left, you have left, you have left
-        emit refrain(left, you)
+        emit refrain(left, you) // You have left, you have left, you have left
 when you.presence is gone:
     claim(me is isolated) // You have left me in isolation
 
@@ -246,7 +242,7 @@ recover illegal_argument(you, i, execute_order):
 
     // [Chorus]
     emit studied(i, love) // I've studied, I've studied how to properly love
-    switch i.answer from unset to care_plus_trust
+    switch i.answer from unknown to care_plus_trust
     when you.question is about_love: // Question me, question me
         emit answered(i, care_plus_trust) // I can answer all love
     claim(i has love_formula) // I know the algebraic expression of love

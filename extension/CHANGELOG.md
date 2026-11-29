@@ -2,6 +2,12 @@
 
 ## [0.3.0]
 
+- Complete `unknown` in slot initializers and first assignments.
+
+- Navigate, inspect, highlight and find references to declarations within the active program.
+- Complete names, finite cell values and calls; show action and relation signatures as you type.
+- Rename action, relation, rule and theorem declarations and their references.
+- Recognize world definitions and relational proofs in highlighting, snippets, indentation, outline and folding.
 - Highlight `raise`, `raised`, and `recover`; indent, fold and navigate recovery
   clauses, and insert a guarded exception or terminal recovery with snippets.
 
