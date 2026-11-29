@@ -14,6 +14,11 @@ dotnet build compiler\WorldCompiler.csproj -c Release
 .\compiler\run.ps1 run --detailed-full --trace --input you.presence=present sample.world
 ```
 
+The compiler bundles `compiler/lib/ClemToken.dll`. If you have security
+concerns about using the bundled binary, you can rebuild it from the
+[ClemToken source](https://github.com/ClemCa/ClemToken) and replace the DLL
+before building the compiler.
+
 Change the observation to `you.presence=gone`, or replace `--input ...` with
 `--no-prompt` to leave it unknown. The rehearsal
 assumes the listener is present and delivers the light in all three runs.

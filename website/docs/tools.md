@@ -18,7 +18,7 @@ From the repository root, use `check` to verify a file without running it, `run`
 
 If your checkout path contains a semicolon, as in `world.execute(me);`, use `.\compiler\run.ps1` in place of the executable. It takes the same arguments.
 
-`wec` uses ClemToken to parse each line of a `.world` file according to [`grammar.ct`](https://github.com/ClemCa/world.execute-me-/blob/main/grammar.ct), then uses indentation to group statements into blocks. ClemToken is included with the compiler.
+`wec` uses ClemToken to parse each line of a `.world` file according to [`grammar.ct`](https://github.com/ClemCa/world.execute-me-/blob/main/grammar.ct), then uses indentation to group statements into blocks. The compiler includes `compiler/lib/ClemToken.dll`. You can rebuild the DLL from the [ClemToken source](https://github.com/ClemCa/ClemToken) and replace the bundled copy before building the compiler.
 
 Use `--trace` to see the evidence behind checks on **stderr**. Use `--detailed` for live state, facts, relationships, events, and recovery as JSON on **stdout**. `--detailed-full` adds rehearsal results. To reproduce a run, pass one `--input path=value` per observation and `--no-prompt` to leave all others unknown.
 
