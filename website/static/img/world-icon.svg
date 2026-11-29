@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title">
+  <title id="title">World: a globe in parentheses</title>
+  <rect width="96" height="96" rx="20" fill="#000"/>
+  <path d="M21 21a44 44 0 0 0 0 54m54-54a44 44 0 0 1 0 54"
+        fill="none" stroke="#71e3da" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="48" cy="48" r="20" fill="none" stroke="#eef5ff" stroke-width="4"/>
+  <g fill="none" stroke="#eef5ff" stroke-width="2.5">
+    <ellipse cx="48" cy="48" rx="9" ry="20"/>
+    <path d="M30 39q18 10 36 0M30 57q18 10 36 0"/>
+  </g>
+</svg>
