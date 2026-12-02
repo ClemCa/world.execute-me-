@@ -311,8 +311,9 @@ public sealed class Checker(Diagnostics diagnostics)
                 CheckCondition(claim.Outcome, claim.At, parameters, null);
                 break;
             case AssertImplicationStmt check:
-                foreach (var fact in check.Premises.Append(check.Conclusion))
-                    CheckFact(fact, check.At, parameters, parameters);
+                foreach (var fact in check.Premises)
+                    CheckFact(fact, check.At, parameters, parameters, allowUnknownTest: true);
+                CheckFact(check.Conclusion, check.At, parameters, parameters);
                 break;
             case RecoverStmt recovery:
                 if (!timelineEnd)
@@ -450,7 +451,7 @@ public sealed class Checker(Diagnostics diagnostics)
         {
             if (test is FactTest fact)
             {
-                CheckFact(fact.Fact, at, parameters, parameters);
+                CheckFact(fact.Fact, at, parameters, parameters, allowUnknownTest: true);
             }
             else if (test is CanTest can)
             {
@@ -545,7 +546,8 @@ public sealed class Checker(Diagnostics diagnostics)
         }
     }
 
-    private void CheckFact(Fact fact, Source at, HashSet<string> subjectParameters, HashSet<string> valueParameters)
+    private void CheckFact(Fact fact, Source at, HashSet<string> subjectParameters, HashSet<string> valueParameters,
+        bool allowUnknownTest = false)
     {
         if (subjectParameters.Contains(Names.Head(fact.Subject))) return;
         if (FindFieldType(fact.Subject) is ScalarItemType scalar)
@@ -565,7 +567,8 @@ public sealed class Checker(Diagnostics diagnostics)
             Error(at, $"use 'is' to test slot or input '{cell.Path}'");
             return;
         }
-        CheckValue(cell, fact.Value, at, valueParameters);
+        if (!allowUnknownTest || !cell.IsUnknownTest(fact))
+            CheckValue(cell, fact.Value, at, valueParameters);
     }
 
     private void CheckValue(CellStmt cell, string value, Source at, HashSet<string> valueParameters)

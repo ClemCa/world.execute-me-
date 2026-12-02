@@ -195,9 +195,12 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
     private World Assume(World world, Fact premise)
     {
         var assumed = world.Fork();
-        if (module.Cells.ContainsKey(premise.Subject) && !premise.Negated)
-            assumed.AssumeSlot(premise.Subject, premise.Value);
-        else if (!module.Cells.ContainsKey(premise.Subject))
+        if (module.Cells.TryGetValue(premise.Subject, out var cell))
+        {
+            if (!premise.Negated && !cell.IsUnknownTest(premise))
+                assumed.AssumeSlot(premise.Subject, premise.Value);
+        }
+        else
             assumed.Held.TryAdd(premise, "rehearsal premise");
         return assumed;
     }
@@ -216,7 +219,8 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             {
                 var conclusion = ResolveFact(test.Fact, bindings);
                 var projectsSlot = module.Cells.TryGetValue(conclusion.Subject, out var slot)
-                    && !slot.IsInput && slot.DataType is null && conclusion is { Relation: Relation.Is, Negated: false };
+                    && !slot.IsInput && conclusion is { Relation: Relation.Is, Negated: false }
+                    && slot.Accepts(conclusion.Value);
                 RememberClaim(scope, new([], conclusion, claim.At, ProjectsSlot: projectsSlot));
             }
         }
@@ -294,7 +298,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         foreach (var fact in premises)
         {
             if (module.Cells.TryGetValue(fact.Subject, out var cell)
-                && (fact.Relation != Relation.Is || !cell.Accepts(fact.Value)))
+                && (fact.Relation != Relation.Is || (!cell.Accepts(fact.Value) && !cell.IsUnknownTest(fact))))
             {
                 Fail(scope, Error(implication.At, $"'{fact.Subject}' needs a concrete value in its domain"));
                 return;

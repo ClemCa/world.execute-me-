@@ -28,6 +28,8 @@ public sealed record CellStmt(Source At, string Path, string[] Domain, string? I
 {
     public bool IsInput => DataType is null && Initial is null;
     public bool StartsUnknown => Initial == "unknown" && !Domain.Contains("unknown");
+    public bool IsUnknownTest(Fact fact) =>
+        DataType is null && fact is { Relation: Relation.Is, Value: "unknown" } && !Accepts("unknown");
     public string DomainLabel => Numeric switch
     {
         NumericKind.Integer => "int",

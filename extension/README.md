@@ -15,8 +15,9 @@ the current file.
 - **Write code.** Use **Ctrl+Space** for keywords, declarations, parameters,
   dotted cells, and finite-domain values. Completing an action or relation
   inserts argument placeholders; typing `(` or `,` shows parameter help.
-  Completion offers `unknown` in slot initializers and after `from` for
-  slots declared with `= unknown`. After `to`, it offers only domain values.
+  Completion offers `unknown` in scalar slot and input conditions, in slot
+  initializers, and after `from` for slots declared with `= unknown`. After
+  `to`, it offers only domain values.
 - **Inspect a name.** Hover to see a declaration or keyword description.
   Ctrl+click (Cmd+click on macOS) to go to a definition, or use **Shift+F12**
   to find references. For example, click `connected` in the final assertion in

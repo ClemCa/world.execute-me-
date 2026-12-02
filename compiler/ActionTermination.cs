@@ -103,8 +103,17 @@ internal static class ActionTermination
         bool Run(List<Stmt> body, Dictionary<string, string> state)
         {
             bool Proven(Condition condition) => condition.Alternatives.Any(group => group.Cast<FactTest>()
-                .All(t => !(cells[t.Fact.Subject].StartsUnknown && state[t.Fact.Subject] == "unknown")
-                    && (state[t.Fact.Subject] == t.Fact.Value) != t.Fact.Negated));
+                .All(t => Matches(t.Fact)));
+
+            bool Matches(Fact fact)
+            {
+                var cell = cells[fact.Subject];
+                var value = state[fact.Subject];
+                var unassigned = cell.StartsUnknown && value == "unknown";
+                return cell.IsUnknownTest(fact)
+                    ? unassigned != fact.Negated
+                    : !unassigned && (value == fact.Value) != fact.Negated;
+            }
             foreach (var stmt in body)
             {
                 switch (stmt)

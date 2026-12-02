@@ -452,6 +452,27 @@ assert(prediction is unsent)
     Assert-World (@($slotProof.events).Count -eq 0 -and $slotProof.state.prediction -eq 'unsent') 'An implicit slot proof left stale state or events.'
 
     Write-Program @'
+input observation: present | absent
+slot population: present | absent = unknown
+slot prediction: unsent | sent = unknown
+slot status: unknown | ready = unknown
+assert(observation is unknown and status is unknown)
+suppose population is present:
+    switch prediction from unknown to sent
+    claim(prediction is sent)
+assert(prediction is unknown)
+switch population from unknown to present
+assert(prediction is sent and prediction is not unknown)
+switch population from present to absent
+assert(prediction is unknown)
+when prediction is sent or prediction is unsent:
+    emit unexpected()
+'@
+    $unknown = Invoke-Wec 0 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World ($null -eq $unknown.state.prediction -and $unknown.state.status -eq 'unknown' -and
+        @($unknown.events).Count -eq 0) 'Unknown slot state was confused with a domain value.'
+
+    Write-Program @'
 slot population: present | absent = unknown
 slot receiver: on | off = on
 slot prediction: unsent | sent = unsent

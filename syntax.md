@@ -85,6 +85,11 @@ For ordinary facts, `is not` and `has not` require evidence for the negated
 fact. For a known slot or input, an established value proves `is not` for the
 other values in its domain. Missing evidence proves neither side.
 
+For a scalar slot or input, `is unknown` checks that it has no current
+value, and `is not unknown` checks that it has one. These are condition
+tests, not assignments. If `unknown` is explicitly in the domain, it
+behaves like any other value instead.
+
 ## Effects and actions
 
 `switch path from old to new` updates a mutable slot only if its current value

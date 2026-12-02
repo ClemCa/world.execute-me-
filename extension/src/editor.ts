@@ -110,7 +110,10 @@ export function registerEditor(context: vscode.ExtensionContext) {
 					if (cell) {
 						const [domain, initial] = cell.label.split(':')[1]?.split('=') ?? [];
 						const values = new Set(numericDomain.test(domain?.trim() ?? '') ? [] : domain?.split('|').map(v => v.trim()));
-						if (value[2] === 'from' && initial?.trim() === 'unknown') values.add('unknown');
+						const condition = /^\s*(?:assert\s*\(|claim\s*\(|when\b|requires\b|raise\b.*\bwhen\b)/.test(statement);
+						const scalar = /^[\w.+-]+(?:\s*\|\s*[\w.+-]+)*$/.test(domain?.trim() ?? '');
+						if ((condition && scalar && value[2].startsWith('is'))
+							|| (value[2] === 'from' && initial?.trim() === 'unknown')) values.add('unknown');
 						return [...values].map(v => new vscode.CompletionItem(v, vscode.CompletionItemKind.EnumMember));
 					}
 				}

@@ -153,7 +153,7 @@ internal sealed class World(CheckedModule module)
             foreach (var (claim, proof) in conditionalProofs)
             {
                 if (!claim.ProjectsSlot || assumedSlots.Contains(claim.Conclusion.Subject)
-                    || !proof.Premises.All(fact => facts.ContainsKey(fact) || NumericNegation(fact) is not null)
+                    || !proof.Premises.All(fact => facts.ContainsKey(fact) || CellTest(fact) is not null)
                     || !claim.Verify(this))
                     continue;
                 var (path, _, value, _) = claim.Conclusion;
@@ -209,7 +209,7 @@ internal sealed class World(CheckedModule module)
 
             foreach (var (claim, proof) in conditionalProofs)
             {
-                if (!claim.ProjectsSlot && proof.Premises.All(fact => round.Contains(fact) || NumericNegation(fact) is not null)
+                if (!claim.ProjectsSlot && proof.Premises.All(fact => round.Contains(fact) || CellTest(fact) is not null)
                     && proof.Shares.All(Shares.Contains)
                     && (!claim.RequiresVerification || VerifyPrediction(claim)))
                     changed |= facts.TryAdd(claim.Conclusion, proof);
@@ -252,7 +252,19 @@ internal sealed class World(CheckedModule module)
         }
     }
 
-    public string? Support(Fact fact) => Evidence.GetValueOrDefault(fact)?.Reason ?? NumericNegation(fact);
+    public string? Support(Fact fact) => Evidence.GetValueOrDefault(fact)?.Reason ?? CellTest(fact);
+
+    private string? CellTest(Fact fact)
+    {
+        if (module.Cells.TryGetValue(fact.Subject, out var cell) && cell.IsUnknownTest(fact))
+        {
+            var value = Value(fact.Subject);
+            return (value is null) != fact.Negated
+                ? value is null ? "no value is known" : $"current value is {value}"
+                : null;
+        }
+        return NumericNegation(fact);
+    }
 
     // For numeric domains, establish only the unequal values that are queried.
     private string? NumericNegation(Fact fact)

@@ -54,7 +54,7 @@ export const help: Record<string, string> = {
 	give: 'Move a held property to the recipient.',
 	grant: 'Give the recipient an independent copy of a property.',
 	share: 'Expose a property to a recipient while the source has it.',
-	is: 'Test or describe a value or property of a subject.',
+	is: 'Test or describe a value or property. In a condition, `is unknown` checks whether a scalar slot or input has no known value, unless `unknown` is in its domain.',
 	has: 'Describe possession of a named property.',
 	not: 'Explicit negation. Missing evidence alone does not prove it.',
 	and: 'Require both conditions.', or: 'Require at least one alternative.',
