@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.5.0]
+
+- Added syntax highlighting, hover help, and a snippet for `assert`. The
+  recovery snippet now uses `assert(raised(...))`.
+- Added the `claim-prediction` snippet for checking an action's outcome in a
+  `suppose` block. Updated `claim` help to explain how a rehearsal can pass
+  a conditional proof back to its parent timeline.
+- Added completion for `unknown` in scalar slot and input conditions, and
+  hover help for checking whether a value is known.
+
 ## [0.4.2]
 
 - Updated the description to remove the WIP.
