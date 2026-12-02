@@ -54,9 +54,10 @@ a usage error.
 
 ## Read the verdict
 
-A run that finishes without a live failure returns `true` (exit 0). A claim
-that cannot be proved yields `false`, an execution failure such as a failed
-action yields `error`, and a domain exception yields `unproven` (all exit 1).
+A run that finishes without a live failure returns `true` (exit 0). An
+unproved claim or contradictory evidence yields `false`, an execution failure
+such as an invalid switch yields `error`, and a domain exception yields
+`unproven` (all exit 1).
 A failed rehearsal is reported locally and does not change the live verdict.
 Invalid input options are usage errors (exit 2).
 
@@ -85,7 +86,8 @@ repository's folder name ends with one.
 1. `Syntax.cs` parses physical lines with ClemToken and [`grammar.ct`](../grammar.ct).
 2. `AstBuilder.cs` builds the AST and nests blocks by indentation.
 3. `Checker.cs` validates declarations and actions and lowers named rules.
-4. `World.cs` tracks held facts, cells and share links, and recomputes derived
-   evidence when the state changes.
+4. `World.cs` tracks held facts, cells, share links and verified conditional
+    proofs, and recomputes derived evidence when the state changes.
 5. `Evaluator.cs` stages actions on a scratch world, commits successful changes
-   together, and keeps each rehearsal's world and events separate from its parent.
+    together, and verifies rehearsal claims against the parent's entry evidence
+    and the rehearsal assumptions before publishing conditional proofs.

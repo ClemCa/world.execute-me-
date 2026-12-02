@@ -32,4 +32,4 @@ world graph:
     given edge(b, c)
     given edge(c, a)
 
-claim(connected(a, c))
+assert(connected(a, c))

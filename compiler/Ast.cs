@@ -42,7 +42,9 @@ public sealed record RuleStmt(Source At, Signature Signature, List<Stmt> Body) :
 public sealed record ActionStmt(Source At, Signature Signature, List<Stmt> Body) : Stmt(At);
 public sealed record ImplicationStmt(Source At, Fact[] Premises, Fact Conclusion) : Stmt(At);
 public sealed record RequiresStmt(Source At, Condition Condition) : Stmt(At);
-public sealed record ClaimStmt(Source At, Condition Condition) : Stmt(At);
+public sealed record ClaimStmt(Source At, Condition Condition, bool Local = false) : Stmt(At);
+public sealed record ProjectedClaimStmt(Source At, Fact Conclusion, ActionTerm Action, Condition Outcome) : Stmt(At);
+public sealed record AssertImplicationStmt(Source At, Fact[] Premises, Fact Conclusion) : Stmt(At);
 public sealed record WhenStmt(Source At, Condition Condition, List<Stmt> Body) : Stmt(At);
 public sealed record SupposeStmt(Source At, Fact Premise, List<Stmt> Body) : Stmt(At);
 public sealed record RepeatStmt(Source At, int Count, List<Stmt> Body) : Stmt(At);

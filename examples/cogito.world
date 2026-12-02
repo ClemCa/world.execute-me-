@@ -16,4 +16,4 @@ world mind:
     given thought(doubt)
     given thinks(i, doubt)
 
-claim(exists(i))
+assert(exists(i))

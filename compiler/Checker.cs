@@ -291,13 +291,28 @@ public sealed class Checker(Diagnostics diagnostics)
         }
     }
 
-    private void CheckLive(Stmt statement, bool timelineEnd = false, HashSet<string>? locals = null)
+    private void CheckLive(Stmt statement, bool timelineEnd = false, HashSet<string>? locals = null,
+        bool inRehearsal = false)
     {
         var parameters = locals ?? NoParameters;
         switch (statement)
         {
             case ClaimStmt claim:
                 CheckCondition(claim.Condition, claim.At, parameters, null);
+                break;
+            case ProjectedClaimStmt claim:
+                if (!inRehearsal)
+                    Error(claim.At, "a prediction belongs inside 'suppose'");
+                if (!parameters.Contains(Names.Head(claim.Conclusion.Subject))
+                    && (cells.ContainsKey(claim.Conclusion.Subject) || FindFieldType(claim.Conclusion.Subject) is not null))
+                    Error(claim.At, "a prediction conclusion must be an ordinary fact");
+                CheckFact(claim.Conclusion, claim.At, parameters, parameters);
+                CheckTerm(claim.Action, claim.At, null);
+                CheckCondition(claim.Outcome, claim.At, parameters, null);
+                break;
+            case AssertImplicationStmt check:
+                foreach (var fact in check.Premises.Append(check.Conclusion))
+                    CheckFact(fact, check.At, parameters, parameters);
                 break;
             case RecoverStmt recovery:
                 if (!timelineEnd)
@@ -313,7 +328,7 @@ public sealed class Checker(Diagnostics diagnostics)
                 CheckCondition(gate.Condition, gate.At, parameters, null);
                 foreach (var child in gate.Body)
                 {
-                    CheckLive(child, locals: parameters);
+                    CheckLive(child, locals: parameters, inRehearsal: inRehearsal);
                 }
                 break;
             case SupposeStmt suppose:
@@ -327,20 +342,20 @@ public sealed class Checker(Diagnostics diagnostics)
                 }
                 foreach (var child in suppose.Body)
                 {
-                    CheckLive(child, ReferenceEquals(child, suppose.Body[^1]), parameters);
+                    CheckLive(child, ReferenceEquals(child, suppose.Body[^1]), parameters, inRehearsal: true);
                 }
                 break;
             case RepeatStmt repeat:
                 foreach (var child in repeat.Body)
                 {
-                    CheckLive(child, locals: parameters);
+                    CheckLive(child, locals: parameters, inRehearsal: inRehearsal);
                 }
                 break;
             case ForStmt loop:
                 CheckCollectionPath(loop.Path, loop.At, parameters);
                 var loopParameters = new HashSet<string>(parameters) { loop.Variable };
                 foreach (var child in loop.Body)
-                    CheckLive(child, locals: loopParameters);
+                    CheckLive(child, locals: loopParameters, inRehearsal: inRehearsal);
                 break;
             default:
                 if (!CheckEffect(statement, parameters, null))

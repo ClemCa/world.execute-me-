@@ -27,10 +27,10 @@ world lamp_and_listener:
 // Rehearse with a present listener, even if the caller hasn't seen one.
 suppose you.presence is present:
     send_light(i, you)
-    claim(received_light(you) and you has light)
+    assert(received_light(you) and you has light)
 
 // The lamp still has its light in the live world.
-claim(i has light)
+assert(i has light)
 when can(send_light(i, you)):
     send_light(i, you)
-    claim(received_light(you) and you has light)
+    assert(received_light(you) and you has light)

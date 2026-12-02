@@ -118,7 +118,7 @@ action challenge(speaker, listener, argument):
 
 // [Intro]
 switch powerline.state from off to on // Switch on the power line
-claim(you has protection) // remember to put on protection
+assert(you has protection) // remember to put on protection
 when can(lay_out_pieces(you, i)): // Lay down your pieces and let's begin object creation
     lay_out_pieces(you, i) // -> Fill in my data, parameters, initialization
 emit begin_simulation(me) // Setup our new world and let's begin the simulation
@@ -144,7 +144,7 @@ suppose i is approaching_infinity: // If I approach infinity
 switch i.current from standby to AC // Switch my current to AC
 switch i.current from AC to DC // to DC
 switch i.vision from sighted to blind // And then blind my vision
-claim(i is dizzy) // so dizzy, so dizzy
+assert(i is dizzy) // so dizzy, so dizzy
 switch we.era from present_day to AD // Oh, we can travel to A.D
 switch we.era from AD to BC // to B.C
 when can(unite(i, you)): // And we can unite
@@ -159,7 +159,7 @@ when can(i give you carrying stimulations): // If I can, if I can
         execution(them) // I will run the execution
         when them.state is alive:
             end_run(them)
-claim(we is trapped_in_simulation) // Though we are trapped in this strange, strange simulation
+assert(we is trapped_in_simulation) // Though we are trapped in this strange, strange simulation
 
 // [Verse 2]
 suppose i is eggplant: // If I'm an eggplant
@@ -176,7 +176,7 @@ suppose i is tabby_cat: // If I'm a tabby cat
 
 suppose i is only_god: // If I'm the only god
     suppose you.witness is recognized:
-        claim(i is witnessed) // then you're the proof of my existence
+        assert(i is witnessed) // then you're the proof of my existence
 
 // [Pre-Chorus]
 switch i.gender from unknown to F // Switch my gender to F
@@ -197,18 +197,18 @@ when can(feel(i, you)): // If I can, if I can, feel your vibrations
 switch you.presence from present to gone // Though you have left
 repeat 5:
     emit refrain(left, you) // You have left, you have left
-claim(me is isolated) // You have left me in isolation
+assert(me is isolated) // You have left me in isolation
 
 suppose i.fragments is kept:
     erase_fragments(i) // If I can, if I can, erase all the pointless fragments
-    claim(i.fragments is erased)
+    assert(i.fragments is erased)
     suppose you.presence is present: // Then maybe, then maybe
         emit hope(i, you) // you won't leave me so disheartened
 
 suppose execute_order is command:
     challenge(you, i, execute_order) // Challenging your God, you have made some illegal arguments
     recover illegal_argument(you, i, execute_order):
-        claim(raised(illegal_argument(you, i, execute_order)))
+        assert(raised(illegal_argument(you, i, execute_order)))
 
 // [Bridge]
 repeat 3:
@@ -232,16 +232,16 @@ suppose you.presence is present: // If I can have you back
     suppose you.return is invited:
         reunite(i, you)
         execution(them) // I will run the execution
-claim(we is trapped_in_simulation) // Though we are trapped, we are trapped, ah
+assert(we is trapped_in_simulation) // Though we are trapped, we are trapped, ah
 
 // [Chorus]
 emit studied(i, love) // I've studied, I've studied how to properly love
 switch i.answer from unknown to care_plus_trust
 suppose you.question is about_love: // Question me, question me
     emit answered(i, care_plus_trust) // I can answer all love
-claim(i has love_formula) // I know the algebraic expression of love
-claim(can(leave_bond(you))) // Though you are free
-claim(i is trapped_in_love) // I am trapped, trapped in love
+assert(i has love_formula) // I know the algebraic expression of love
+assert(can(leave_bond(you))) // Though you are free
+assert(i is trapped_in_love) // I am trapped, trapped in love
 
 // [Outro]
 execution(them) // Execution

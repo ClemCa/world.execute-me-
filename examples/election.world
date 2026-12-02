@@ -77,4 +77,4 @@ world committee:
 
     given ballots(ben, ada, ada)
 
-claim(wins(ben, ada, ada, ada))
+assert(wins(ben, ada, ada, ada))

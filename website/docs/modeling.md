@@ -20,11 +20,11 @@ slot room.power: on | off = on
 rule lighting(x):
     x is occupied and x.power is on => x has light
 
-claim(room has light)
+assert(room has light)
 switch room.power from on to off
 ```
 
-After the switch, `claim(room has light)` would fail because the rule requires power. `claim(room has not light)` would also fail: no rule or fact says the room lacks light.
+After the switch, `assert(room has light)` would fail because the rule requires power. `assert(room has not light)` would also fail: no rule or fact says the room lacks light.
 
 Group effects that must succeed together in an `action`. Put `requires` before the effects. Use `can(...)` to test the action without committing its changes or events. `emit` records an event; `add` records a relationship that rules can use.
 
@@ -36,22 +36,48 @@ given i has light
 
 suppose you.presence is present:
     i give you carrying light
-    claim(you has light)
+    assert(you has light)
 
-claim(i has light)
+assert(i has light)
 ```
 
 The gift happens only inside `suppose`, so `i` still has the light afterward. To give it away in the live run, use `when you.presence is present:` instead.
 
 `give` moves a property. `grant` copies it. With `share`, the recipient has the property only while the source holds it. If either participant declares `presence`, it must be `present` for the transfer to succeed.
 
+## Keep a proof from a rehearsal
+
+```text
+slot earth.population: absent | present = absent
+rule hearing():
+    earth.population is present => earth is able_to_hear
+
+suppose earth.population is present:
+    claim(earth is able_to_hear)
+
+switch earth.population from absent to present
+assert(earth is able_to_hear)
+switch earth.population from present to absent
+```
+
+The rehearsal verifies a conditional proof. When the population becomes
+present, the proof supports `earth is able_to_hear`. After the second switch,
+that support disappears. An ordinary fact claim must follow without replaying
+rehearsal effects. To predict an action's outcome, use
+`claim(prediction is true from action_name() => outcome is true)`. To carry a
+slot value already proven in the rehearsal, use `claim(slot_name is value)`.
+The slot shows that value while the rehearsal premises and enclosing `when`
+guards hold, then returns to its stored value. Neither form carries events
+into the parent. Conflicting active conclusions stop the timeline with
+verdict `false`.
+
 ## Lists and sets
 
 ```text
 slot currents: list<AC | DC> = [AC, DC, AC]
 slot modes: set<AC | DC> = {DC, AC, DC}
-claim(length(currents) == 3 and length(modes) == 2)
-claim(all(current in currents: current in modes))
+assert(length(currents) == 3 and length(modes) == 2)
+assert(all(current in currents: current in modes))
 for current in currents:
     emit measured(current)
 ```
@@ -75,7 +101,7 @@ record Reading:
     mode: AC | DC
 
 slot readings: set<record Reading> = {Reading{amps: 12, mode: AC}}
-claim(any(reading in readings: reading.amps > 10 and reading.mode is AC))
+assert(any(reading in readings: reading.amps > 10 and reading.mode is AC))
 ```
 
 Fields can hold scalars, other records, lists, sets, or subjects that must
@@ -96,6 +122,6 @@ theorem delivery_establishes_receipt(s, l):
     prove received_light(l)
 ```
 
-`check` verifies the theorem from its local premise. It creates no live delivery. Use a `claim` during execution to test whether one particular listener actually received light.
+`check` verifies the theorem from its local premise. It creates no live delivery. Use `assert` during execution to test whether one particular listener actually received light.
 
 The [full syntax guide](https://github.com/ClemCa/world.execute-me-/blob/main/syntax.md) covers numeric comparisons, existential witnesses, finite cases, repetition, recovery, scope, and termination checks.

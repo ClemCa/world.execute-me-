@@ -51,10 +51,20 @@
     ],
     "description": "Declare an action with a prerequisite and an effect."
   },
+  "Assert": {
+    "prefix": "assert",
+    "body": "assert(${1:subject} is ${2:value})",
+    "description": "Check a condition in the current timeline."
+  },
   "Claim": {
     "prefix": "claim",
     "body": "claim(${1:subject} is ${2:value})",
-    "description": "Check that a condition follows from the current world."
+    "description": "Check evidence and, inside suppose, offer a conditional proof to the parent."
+  },
+  "Predicted outcome": {
+    "prefix": "claim-prediction",
+    "body": "claim(${1:predicted_greeting is sent} from ${2:say_hello()} => ${3:greeting is sent})",
+    "description": "Inside suppose, verify an action's outcome without committing it."
   },
   "Gate": {
     "prefix": "when",
@@ -64,7 +74,7 @@
   "Rehearsal": {
     "prefix": "suppose",
     "body": ["suppose ${1:subject} is ${2:value}:", "    $0"],
-    "description": "Try a premise without changing the parent world."
+    "description": "Try a premise in a separate timeline; effects stay local."
   },
   "Repeat": {
     "prefix": "repeat",
@@ -78,7 +88,7 @@
   },
   "Recover": {
     "prefix": "recover",
-    "body": ["recover ${1:illegal_argument}(${2:argument}):", "    claim(raised(${1:illegal_argument}(${2:argument})))"],
+    "body": ["recover ${1:illegal_argument}(${2:argument}):", "    assert(raised(${1:illegal_argument}(${2:argument})))"],
     "description": "End a timeline with a separate conclusion about its exception."
   },
   "Switch": {

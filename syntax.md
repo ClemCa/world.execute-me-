@@ -74,9 +74,10 @@ a slot or input. Rules can use facts proved by other rules. They only support
 their conclusions while the premises hold in the current world. Switching off
 AC removes this rule's support for warmth, not every other possible support.
 
-`claim(...)` checks a condition where it appears. If the condition cannot be
-proved, the claim stops the current run or rehearsal with verdict `false`;
-it does not assert the opposite. `when condition:` runs its body when the
+`assert(...)` checks a condition in the current timeline. `claim(...)` also
+checks the condition, but in `suppose` it can pass a conditional proof to the
+parent. An unproved assertion or claim stops its timeline with verdict `false`;
+it does not establish the opposite. `when condition:` runs its body when the
 condition can be proved and skips it otherwise. Conditions combine tests
 with `and` and `or` (`and` binds more tightly).
 
@@ -337,10 +338,77 @@ suppose i is circle:
 
 `suppose` runs a separate world based on the current one. A slot or input
 premise must name a concrete value with `is`; it replaces the value locally.
-An ordinary fact premise adds local evidence
-and can conflict with existing evidence. The branch keeps its outcomes in its
-own trace, even if it fails. No facts, changes, or events become live at the end
-of the rehearsal. Use `when` instead when the condition needs to hold live.
+An ordinary fact premise adds local evidence and can conflict with existing
+evidence. The branch keeps its changes, events, and failures local. Use `when`
+to run effects in the current timeline.
+
+A successful rehearsal can pass a conditional proof back to its parent.
+For each ordinary fact proved by a `claim`, the evaluator checks that it can
+derive the same fact from the parent's entry evidence and the rehearsal
+premises, without running any rehearsal effects. The circumference claim
+above depends on a `grant`, so it stays local. A claim of `i has circumference`
+would have a proof from the circle premise and the rule alone.
+
+The conditional proof is available as soon as the rehearsal finishes. It
+supports its conclusion whenever all its premises and other dependencies are
+proven in the parent, including every enclosing premise for nested rehearsals.
+If any dependency loses support, that proof stops contributing. Other proofs
+remain in effect. If neither side has evidence, the fact is unknown: `when`
+skips both the positive and the negative test. If a fact and its explicit
+opposite both have support, the timeline ends with verdict `false`; a change
+that triggered the conflict is not committed.
+
+To claim what an action **would** do under the rehearsal's premises, give the
+prediction its own fact and specify the action and the outcome to verify:
+
+```world
+slot earth.population: present | absent = unknown
+slot greeting: unsent | sent = unsent
+action say_hello():
+    requires earth.population is present
+    switch greeting from unsent to sent
+    emit hello(earth)
+
+suppose earth.population is present:
+    claim(predicted_greeting is sent from say_hello() => greeting is sent)
+
+assert(earth.population is present => predicted_greeting is sent)
+assert(greeting is unsent)
+```
+
+The action probe verifies its outcome on a private copy and discards all
+changes and events. `assert(premise => conclusion)` checks the recorded
+conditional proof without establishing the premise; join nested premises
+with `and`. When the premises hold live, the prediction also supports its
+conclusion as an ordinary fact, as long as the probe still succeeds in the
+current state. Probes are checked independently of other predictions so
+predictions cannot prove themselves.
+
+To carry a slot value you have already established in the rehearsal, use
+`claim(slot_name is value)`. This form does not rerun an action. It records
+the value that was proven at the claim. In a successful rehearsal the
+parent uses that value while the premises hold; when they stop holding,
+the slot returns to its stored value (which can be `unknown`). Other slot
+changes and events stay in the rehearsal. A claim cannot project an input.
+
+```world
+slot earth.population: present | absent = unknown
+slot receiver: on | off = on
+slot predicted_greeting: unsent | sent = unsent
+
+suppose earth.population is present:
+    when receiver is on:
+        switch predicted_greeting from unsent to sent
+        claim(predicted_greeting is sent)
+
+assert(earth.population is present and receiver is on => predicted_greeting is sent)
+assert(predicted_greeting is unsent)
+```
+
+An enclosing `when` adds its guard to the proof. If the guard has alternatives,
+the claim uses the first one that passed when the body ran. Guards such as
+`can(...)` are checked again without keeping effects. If two active claims
+project different values for one slot, the timeline ends with verdict `false`.
 
 `repeat 4:` runs a body four times against the same current world (or the same
 rehearsal, if nested there). Changes remain for the next pass. Emitting the

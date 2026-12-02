@@ -10,7 +10,7 @@ given i is circle
 rule circumference_of(x):
     x is circle => x has circumference
 
-claim(i has circumference)
+assert(i has circumference)
 ```
 
 The rule applies to any circle. Remove `given i is circle` and the claim fails: the rule alone doesn't prove that `i` is a circle.

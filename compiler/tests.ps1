@@ -256,6 +256,239 @@ claim(i is circle)
     Assert-World (@($failed.rehearsals[1].events).Count -eq 0) 'A contradictory premise ran its body.'
 
     Write-Program @'
+slot earth.population: present | absent = absent
+slot receiver.power: on | off = off
+slot rehearsal.power: off | on = off
+rule inhabited():
+    earth.population is present => earth has population
+rule audible():
+    earth has population and receiver.power is on => earth is able_to_hear
+rule artificial():
+    rehearsal.power is on => earth has artificial_signal
+
+suppose earth.population is present:
+    claim(earth has population)
+    claim(earth is empty)
+
+suppose earth.population is present:
+    suppose receiver.power is on:
+        switch rehearsal.power from off to on
+        claim(earth is able_to_hear and earth has artificial_signal)
+        emit rehearsed()
+
+switch receiver.power from off to on
+when earth is able_to_hear:
+    emit too_early()
+switch earth.population from absent to present
+claim(earth is able_to_hear)
+emit heard()
+switch receiver.power from on to off
+when earth is able_to_hear:
+    emit stale_receiver()
+switch receiver.power from off to on
+claim(earth is able_to_hear)
+switch earth.population from present to absent
+when earth is able_to_hear or earth is not able_to_hear or earth has artificial_signal:
+    emit leaked()
+'@
+    $reactive = Invoke-Wec 0 @('run', '--detailed-full', '--trace', $file) | ConvertFrom-Json
+    $trace = Get-Content -LiteralPath $stderr -Raw
+    Assert-World ($trace -match '\[world 0\] verified conditional claim: earth.population is present and receiver.power is on => earth is able_to_hear') 'The verified claim lost a nested premise.'
+    Assert-World ($trace -match '\[world 0\] claim proven: earth is able_to_hear \(rehearsal claim') 'The conditional proof did not activate.'
+    Assert-World ($trace -notmatch '\[world 0\] verified conditional claim:.*=> earth has artificial_signal') 'A rehearsal-only effect supplied a proof.'
+    Assert-World ($trace -notmatch '\[world 0\] verified conditional claim:.*=> earth has population') 'A failed rehearsal published an earlier claim.'
+    Assert-World (@($reactive.events).Count -eq 1 -and $reactive.events[0].name -eq 'heard' -and
+        $reactive.truths -notcontains 'earth is able_to_hear' -and $reactive.truths -notcontains 'earth is not able_to_hear') 'Withdrawing a proof kept its conclusion, inferred its opposite, or rewrote event history.'
+    Assert-World ($reactive.rehearsals[2].truths -contains 'earth has artificial_signal') 'Filtering proofs changed the rehearsal history.'
+
+    Write-Program @'
+slot earth.population: present | absent = absent
+slot earth.receiver: on | off = off
+rule population():
+    earth.population is present => earth has population
+rule local_hearing():
+    earth has population => earth is able_to_hear
+rule remote_hearing():
+    earth.receiver is on => earth has remote_listener
+rule remote_listener():
+    earth has remote_listener => earth is able_to_hear
+rule echo():
+    earth is able_to_hear => earth is listening
+rule feedback():
+    earth is listening => earth is able_to_hear
+
+suppose earth.population is present:
+    claim(earth is able_to_hear)
+suppose earth.receiver is on:
+    claim(earth is able_to_hear)
+
+switch earth.population from absent to present
+claim(earth is able_to_hear and earth is listening)
+switch earth.receiver from off to on
+switch earth.population from present to absent
+claim(earth is able_to_hear and earth is listening)
+switch earth.population from absent to present
+switch earth.receiver from on to off
+claim(earth is able_to_hear and earth is listening)
+switch earth.population from present to absent
+when earth is able_to_hear or earth is not able_to_hear or earth is listening:
+    emit stale()
+
+switch earth.receiver from off to on
+claim(earth is able_to_hear and earth is listening)
+switch earth.receiver from on to off
+when earth is able_to_hear or earth is not able_to_hear or earth is listening:
+    emit stale()
+'@
+    $independent = Invoke-Wec 0 @('run', '--detailed-full', '--trace', $file) | ConvertFrom-Json
+    $trace = Get-Content -LiteralPath $stderr -Raw
+    foreach ($premise in 'earth.population is present', 'earth.receiver is on') {
+        Assert-World ($trace -match "\[world 0\] verified conditional claim: $([regex]::Escape($premise)) => earth is able_to_hear") "Missing verified hearing proof from $premise."
+    }
+    Assert-World (@($independent.events).Count -eq 0 -and $independent.truths -notcontains 'earth is able_to_hear' -and
+        $independent.truths -notcontains 'earth is not able_to_hear' -and $independent.truths -notcontains 'earth is listening') 'Independent hearing proofs or their feedback loop retained stale evidence.'
+
+    Write-Program @'
+slot receiver.power: on | off = off
+slot network.state: open | closed = closed
+rule hears():
+    receiver.power is on => earth is able_to_hear
+rule cannot_hear():
+    network.state is open => earth is not able_to_hear
+suppose receiver.power is on:
+    claim(earth is able_to_hear)
+suppose network.state is open:
+    claim(earth is not able_to_hear)
+switch receiver.power from off to on
+switch network.state from closed to open
+emit after_conflict()
+'@
+    $contradiction = Invoke-Wec 1 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ($contradiction.verdict -eq 'false' -and $contradiction.failure -match 'conflicting evidence:.*rehearsal claim.*rehearsal claim') 'Simultaneous opposing proofs did not invalidate the timeline.'
+    Assert-World ($contradiction.state.'network.state' -eq 'closed' -and @($contradiction.events).Count -eq 0) 'A contradictory change committed or allowed execution to continue.'
+
+    Write-Program @'
+slot earth.population: present | absent = unknown
+slot earth.receiver: on | off = off
+slot greeting: unsent | sent = unsent
+action say_hello():
+    requires earth.population is present and earth.receiver is on
+    switch greeting from unsent to sent
+    emit hello()
+
+suppose earth.population is present:
+    suppose earth.receiver is on:
+        claim(predicted_greeting is sent from say_hello() => greeting is sent)
+        assert(greeting is unsent)
+        say_hello()
+        assert(greeting is sent)
+
+assert(earth.population is present and earth.receiver is on => predicted_greeting is sent)
+assert(greeting is unsent)
+switch earth.population from unknown to present
+when predicted_greeting is sent:
+    emit leaked()
+switch earth.receiver from off to on
+assert(predicted_greeting is sent and greeting is unsent)
+say_hello()
+when predicted_greeting is sent or predicted_greeting is not sent:
+    emit stale()
+switch greeting from sent to unsent
+assert(predicted_greeting is sent)
+switch earth.population from present to absent
+when predicted_greeting is sent or predicted_greeting is not sent:
+    emit stale()
+'@
+    $prediction = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World (@($prediction.events).Count -eq 1 -and $prediction.events[0].name -eq 'hello' -and
+        @($prediction.rehearsals[1].events).Count -eq 1) 'A prediction ran effects outside its probe or kept stale support.'
+
+    Write-Program @'
+slot receiver: on | off = off
+rule hearing():
+    receiver is on => earth is listening
+suppose receiver is on:
+    assert(earth is listening)
+assert(receiver is on => earth is listening)
+'@
+    $local = Invoke-Wec 1 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World ($local.verdict -eq 'false' -and $local.rehearsals[0].verdict -eq 'true') 'A local assertion registered a conditional proof.'
+
+    Write-Program @'
+slot population: present | absent = unknown
+slot receiver: on | off = on
+slot backup: on | off = off
+slot prediction: unsent | sent = unsent
+slot actual: unsent | sent = unsent
+rule expected():
+    prediction is sent => greeting is expected
+suppose population is present:
+    suppose backup is on:
+        switch prediction from unsent to sent
+        claim(prediction is sent)
+suppose population is present:
+    when receiver is on:
+        switch actual from unsent to sent
+        switch prediction from unsent to sent
+        claim(prediction is sent)
+assert(population is present and receiver is on => prediction is sent)
+assert(population is present and backup is on => prediction is sent)
+assert(prediction is unsent and actual is unsent)
+switch population from unknown to present
+assert(prediction is sent and greeting is expected and actual is unsent)
+switch backup from off to on
+switch receiver from on to off
+assert(prediction is sent)
+switch backup from on to off
+assert(prediction is unsent and actual is unsent)
+when greeting is expected:
+    emit stale()
+switch receiver from off to on
+assert(prediction is sent)
+switch population from present to absent
+assert(prediction is unsent)
+'@
+    $slotProof = Invoke-Wec 0 @('run', '--detailed-full', $file) | ConvertFrom-Json
+    Assert-World (@($slotProof.events).Count -eq 0 -and $slotProof.state.prediction -eq 'unsent') 'An implicit slot proof left stale state or events.'
+
+    Write-Program @'
+slot population: present | absent = unknown
+slot receiver: on | off = on
+slot prediction: unsent | sent = unsent
+action send():
+    requires population is present and receiver is on
+    emit hello()
+suppose population is present:
+    when can(send()):
+        switch prediction from unsent to sent
+        claim(prediction is sent)
+switch population from unknown to present
+assert(prediction is sent)
+switch receiver from on to off
+assert(prediction is unsent)
+switch receiver from off to on
+assert(prediction is sent)
+'@
+    $probeGuard = Invoke-Wec 0 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World (@($probeGuard.events).Count -eq 0) 'A conditional can guard emitted a live event.'
+
+    Write-Program @'
+slot first: on | off = off
+slot second: on | off = off
+slot prediction: unsent | sent = unsent
+suppose first is on:
+    switch prediction from unsent to sent
+    claim(prediction is sent)
+suppose second is on:
+    claim(prediction is unsent)
+switch first from off to on
+switch second from off to on
+'@
+    $slotConflict = Invoke-Wec 1 @('run', '--detailed', $file) | ConvertFrom-Json
+    Assert-World ($slotConflict.verdict -eq 'false' -and $slotConflict.failure -match 'projected as both' -and
+        $slotConflict.state.second -eq 'off' -and $slotConflict.state.prediction -eq 'sent') 'Conflicting slot proofs did not invalidate the timeline atomically.'
+
+    Write-Program @'
 given i has light
 given i is lamp
 given them has not light

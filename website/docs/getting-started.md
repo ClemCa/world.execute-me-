@@ -45,7 +45,7 @@ action unlock():
 when can(unlock()):
     unlock()
 
-claim(door.position is open)
+assert(door.position is open)
 ```
 
 ```powershell

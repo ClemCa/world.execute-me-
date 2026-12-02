@@ -19,7 +19,7 @@ the current file.
   slots declared with `= unknown`. After `to`, it offers only domain values.
 - **Inspect a name.** Hover to see a declaration or keyword description.
   Ctrl+click (Cmd+click on macOS) to go to a definition, or use **Shift+F12**
-  to find references. For example, click `connected` in the final claim in
+  to find references. For example, click `connected` in the final assertion in
   [`examples/components.world`](../examples/components.world) to jump to its
   relation declaration. Parameters resolve to the enclosing declaration,
   witnesses to their own statement, and events and exceptions to the first

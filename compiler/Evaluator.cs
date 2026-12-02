@@ -16,6 +16,8 @@ internal sealed class Execution(int id, int? parent, Fact? premise, World world)
     public Fact? Premise { get; } = premise;
     public World World { get; set; } = world;
     public List<WorldEvent> Events { get; } = [];
+    public List<ConditionalClaim> Claims { get; } = [];
+    public List<ClaimGuard> Guards { get; } = [];
     public Failure? Failure { get; set; }
     public Execution? Recovery { get; set; }
     public Verdict Verdict => Failure?.Verdict ?? Verdict.True;
@@ -49,7 +51,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         }
         if (initial.Refresh() is { } conflict)
         {
-            Fail(root, new Failure(new Source(1, 1), Verdict.Error, conflict));
+            Fail(root, Conflict(new Source(1, 1), conflict));
             return root;
         }
         foreach (var cell in module.Cells.Values)
@@ -87,24 +89,35 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
                     break;
                 case ClaimStmt claim:
                 {
+                    var keyword = claim.Local ? "assert" : "claim";
                     var proof = Prove(claim.Condition, scope.World, bindings);
                     if (proof.Proven)
                     {
-                        Trace(scope, $"claim proven: {proof.Reason}");
+                        Trace(scope, $"{keyword} proven: {proof.Reason}");
+                        if (!claim.Local && scope.Premise is not null)
+                            CollectClaims(claim, scope, bindings);
                     }
                     else
                     {
-                        Fail(scope, new Failure(claim.At, Verdict.False, $"claim not proven: {proof.Reason}"));
+                        Fail(scope, new Failure(claim.At, Verdict.False, $"{keyword} not proven: {proof.Reason}"));
                     }
                     break;
                 }
+                case ProjectedClaimStmt prediction:
+                    CollectPrediction(prediction, scope, bindings);
+                    break;
+                case AssertImplicationStmt implication:
+                    AssertImplication(implication, scope, bindings);
+                    break;
                 case WhenStmt gate:
                 {
                     var proof = Prove(gate.Condition, scope.World, bindings);
                     Trace(scope, $"when {(proof.Proven ? "proven" : "skipped")}: {proof.Reason}");
                     if (proof.Proven)
                     {
+                        scope.Guards.Add(CaptureGuard(gate.Condition, scope.World, bindings));
                         Execute(gate.Body, scope, bindings);
+                        scope.Guards.RemoveAt(scope.Guards.Count - 1);
                     }
                     break;
                 }
@@ -145,7 +158,6 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         rehearsals.Add(branch);
         Trace(branch, $"suppose {premise} (from world {parent.Id})");
 
-        var assumed = parent.World.Fork();
         if (TryReadField(suppose.Premise.Subject, parent.World, bindings, out _, out _))
         {
             Fail(branch, Error(suppose.At, "a rehearsal premise cannot write a record field"));
@@ -158,15 +170,11 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
                 Fail(branch, Error(suppose.At, $"'{premise.Subject}' needs a concrete value in its domain"));
                 return;
             }
-            assumed.Values[premise.Subject] = premise.Value;
         }
-        else
-        {
-            assumed.Held.TryAdd(premise, "rehearsal premise");
-        }
+        var assumed = Assume(parent.World, premise);
         if (assumed.Refresh() is { } conflict)
         {
-            Fail(branch, new Failure(suppose.At, Verdict.False, conflict));
+            Fail(branch, Conflict(suppose.At, conflict));
         }
         else if (CheckData(assumed, suppose.At) is { } invalid)
         {
@@ -178,8 +186,165 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             branch.World = assumed;
             Execute(suppose.Body, branch, bindings);
             Recover(suppose.Body, branch, parent.World, bindings);
+            if (branch.Verdict == Verdict.True)
+                PublishClaims(branch, parent, assumed, premise, suppose.At);
         }
-        Trace(branch, $"end rehearsal ({branch.Verdict.ToString().ToLowerInvariant()}); no changes committed to world {parent.Id}");
+        Trace(branch, $"end rehearsal ({branch.Verdict.ToString().ToLowerInvariant()}); effects stay in world {branch.Id}");
+    }
+
+    private World Assume(World world, Fact premise)
+    {
+        var assumed = world.Fork();
+        if (module.Cells.ContainsKey(premise.Subject) && !premise.Negated)
+            assumed.AssumeSlot(premise.Subject, premise.Value);
+        else if (!module.Cells.ContainsKey(premise.Subject))
+            assumed.Held.TryAdd(premise, "rehearsal premise");
+        return assumed;
+    }
+
+    private void CollectClaims(ClaimStmt claim, Execution scope, Bindings bindings)
+    {
+        foreach (var alternative in claim.Condition.Alternatives)
+        {
+            // A disjunction only supplies facts from an arm actually proved.
+            var facts = alternative.OfType<FactTest>()
+                .Where(test => !TryReadField(test.Fact.Subject, scope.World, bindings, out _, out _))
+                .ToArray();
+            if (facts.Length == 0 || !alternative.All(test => ProveTest(test, scope.World, bindings).Proven))
+                continue;
+            foreach (var test in facts)
+            {
+                var conclusion = ResolveFact(test.Fact, bindings);
+                var projectsSlot = module.Cells.TryGetValue(conclusion.Subject, out var slot)
+                    && !slot.IsInput && slot.DataType is null && conclusion is { Relation: Relation.Is, Negated: false };
+                RememberClaim(scope, new([], conclusion, claim.At, ProjectsSlot: projectsSlot));
+            }
+        }
+    }
+
+    private ClaimGuard CaptureGuard(Condition condition, World world, Bindings bindings)
+    {
+        foreach (var arm in condition.Alternatives)
+        {
+            if (!arm.All(test => ProveTest(test, world, bindings).Proven)) continue;
+            var facts = new List<Fact>();
+            var checks = new List<Test>();
+            foreach (var test in arm)
+            {
+                if (test is FactTest fact && !TryReadField(fact.Fact.Subject, world, bindings, out _, out _))
+                    facts.Add(ResolveFact(fact.Fact, bindings));
+                else
+                    checks.Add(test);
+            }
+            return new([.. facts], checks.Count == 0 ? null : parent =>
+            {
+                var probe = parent.ProbeFork();
+                return probe.Refresh() is null && checks.All(test => ProveTest(test, probe, bindings).Proven);
+            });
+        }
+        throw new InvalidOperationException("cannot capture an unproven guard");
+    }
+
+    private static void RememberClaim(Execution scope, ConditionalClaim claim)
+    {
+        scope.Claims.Add(WithGuards(claim, scope.Guards));
+    }
+
+    private static ConditionalClaim WithGuards(ConditionalClaim claim, List<ClaimGuard> guards)
+    {
+        var checks = guards.Select(guard => guard.Verify).OfType<Func<World, bool>>().ToArray();
+        return claim with
+        {
+            Assumptions = [.. guards.SelectMany(guard => guard.Facts).Concat(claim.Assumptions).Distinct()],
+            VerifyGuard = checks.Length == 0 ? claim.VerifyGuard
+                : world => checks.All(check => check(world)) && (claim.VerifyGuard?.Invoke(world) ?? true),
+        };
+    }
+
+    private void CollectPrediction(ProjectedClaimStmt prediction, Execution scope, Bindings bindings)
+    {
+        var conclusion = ResolveFact(prediction.Conclusion, bindings);
+        if (scope.Premise is null || module.Cells.ContainsKey(conclusion.Subject)
+            || TryReadField(prediction.Conclusion.Subject, scope.World, bindings, out _, out _))
+        {
+            Fail(scope, Error(prediction.At, "a prediction needs a 'suppose' timeline and an ordinary fact as its conclusion"));
+            return;
+        }
+
+        bool Verify(World world)
+        {
+            var probe = world.ProbeFork();
+            return probe.Refresh() is null
+                && Perform(prediction.Action, prediction.At, probe, bindings, null) is null
+                && CheckData(probe, prediction.At) is null
+                && Prove(prediction.Outcome, probe, bindings).Proven;
+        }
+
+        if (!Verify(scope.World))
+            Fail(scope, new Failure(prediction.At, Verdict.False, $"prediction not proven: {conclusion}"));
+        else
+            RememberClaim(scope, new([], conclusion, prediction.At, Verify));
+    }
+
+    private void AssertImplication(AssertImplicationStmt implication, Execution scope, Bindings bindings)
+    {
+        var premises = implication.Premises.Select(fact => ResolveFact(fact, bindings)).ToArray();
+        var conclusion = ResolveFact(implication.Conclusion, bindings);
+        var assumed = scope.World.Fork();
+        foreach (var fact in premises)
+        {
+            if (module.Cells.TryGetValue(fact.Subject, out var cell)
+                && (fact.Relation != Relation.Is || !cell.Accepts(fact.Value)))
+            {
+                Fail(scope, Error(implication.At, $"'{fact.Subject}' needs a concrete value in its domain"));
+                return;
+            }
+            assumed = Assume(assumed, fact);
+        }
+        var description = $"{string.Join(" and ", premises.AsEnumerable())} => {conclusion}";
+        if (assumed.Refresh() is null && premises.All(fact => assumed.Support(fact) is not null)
+            && scope.World.SupportsImplication(premises, conclusion, assumed))
+            Trace(scope, $"assert proven: {description}");
+        else
+            Fail(scope, new Failure(implication.At, Verdict.False, $"conditional proof not found or no longer supported: {description}"));
+    }
+
+    private void PublishClaims(Execution branch, Execution parent, World assumed, Fact premise, Source at)
+    {
+        if (branch.Claims.Count == 0) return;
+
+        var candidate = parent.World.Fork();
+        var published = new List<ConditionalClaim>();
+        foreach (var claim in branch.Claims)
+        {
+            // Rebuild the prerequisites from the parent's entry evidence.
+            // Only a slot claim carries a value observed after rehearsal effects.
+            var conditional = WithGuards(claim with { Assumptions = [premise, .. claim.Assumptions] }, parent.Guards);
+            var verified = assumed;
+            foreach (var inner in conditional.Assumptions.Where(fact => fact != premise))
+                verified = Assume(verified, inner);
+            // Nested premises are conjunctive, so verify their combined world.
+            if ((ReferenceEquals(verified, assumed)
+                    || (verified.Refresh() is null && CheckData(verified, claim.At) is null))
+                && conditional.Assumptions.All(fact => verified.Support(fact) is not null)
+                && candidate.AddProof(conditional, verified))
+                published.Add(conditional);
+        }
+        if (published.Count == 0) return;
+        if (candidate.Refresh() is { } conflict)
+        {
+            Fail(parent, Conflict(at, conflict));
+            return;
+        }
+        if (CheckData(candidate, at) is { } invalid)
+        {
+            Fail(parent, invalid);
+            return;
+        }
+        parent.World = candidate;
+        if (parent.Premise is not null) parent.Claims.AddRange(published);
+        foreach (var claim in published)
+            Trace(parent, $"verified conditional claim: {string.Join(" and ", claim.Assumptions)} => {claim.Conclusion} (line {claim.At.Line})");
     }
 
     private void Recover(List<Stmt> body, Execution scope, World entry, Bindings bindings)
@@ -238,13 +403,22 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         SetStmt set => Set(set, world, bindings, staged),
         SetDataStmt set => SetData(set, world, bindings, staged),
         EmitStmt emit => Emit(emit, bindings, staged),
-        ChangeTupleStmt change => world.ChangeTuple(ResolveCall(change.Tuple, bindings), change.Add)
-            ? null : Error(change.At, $"no direct evidence for {ResolveCall(change.Tuple, bindings)}"),
+        ChangeTupleStmt change => ChangeTuple(change, world, bindings),
         WhenStmt gate => GuardedEffects(gate, world, bindings, staged),
         ForStmt loop => EnumerateEffects(loop, world, bindings, staged),
         RaiseStmt raise => Raise(raise, world, bindings),
         _ => throw new InvalidOperationException("expected a checked effect"),
     };
+
+    private static Failure? ChangeTuple(ChangeTupleStmt change, World world, Bindings bindings)
+    {
+        var tuple = ResolveCall(change.Tuple, bindings);
+        return world.ChangeTuple(tuple, change.Add)
+            ? RefreshPredictions(world, change.At) : Error(change.At, $"no direct evidence for {tuple}");
+    }
+
+    private static Failure? RefreshPredictions(World world, Source at) =>
+        world.HasPredictions && world.Refresh() is { } conflict ? Conflict(at, conflict) : null;
 
     private Failure? SetData(SetDataStmt set, World world, Bindings bindings,
         StagedEffects? staged)
@@ -260,7 +434,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
             return InvalidData(set.At, cell, reason);
         world.Data[path] = value;
         staged?.Trace.Add($"set {path} = {value}");
-        return null;
+        return RefreshPredictions(world, set.At);
     }
 
     private ItemValue? ResolveItem(ItemValue item, World world, Bindings bindings)
@@ -384,7 +558,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         {
             return Error(change.At, $"switch values must belong to the domain of '{path}'");
         }
-        var current = world.Values.GetValueOrDefault(path, "unknown");
+        var current = world.Value(path) ?? "unknown";
         if (current != from)
         {
             return Error(change.At, $"cannot switch '{path}' from {from}: current value is {current}");
@@ -410,7 +584,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         world.Values[path] = value;
         if (world.Refresh() is { } conflict)
         {
-            return Error(at, conflict);
+            return Conflict(at, conflict);
         }
         staged?.Trace.Add(trace);
         return null;
@@ -460,9 +634,9 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         foreach (var actor in new[] { transfer.Sender, transfer.Recipient })
         {
             var path = actor + ".presence";
-            if (module.Cells.ContainsKey(path) && world.Values.GetValueOrDefault(path) != "present")
+            if (module.Cells.ContainsKey(path) && world.Value(path) != "present")
             {
-                return Error(at, $"{transfer}: {actor}'s presence is {world.Values.GetValueOrDefault(path, "unknown")}");
+                return Error(at, $"{transfer}: {actor}'s presence is {world.Value(path) ?? "unknown"}");
             }
         }
         var source = new Fact(transfer.Sender, Relation.Has, transfer.Payload);
@@ -498,7 +672,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         }
         if (world.Refresh() is { } conflict)
         {
-            return Error(at, $"{transfer}: {conflict}");
+            return Conflict(at, conflict) with { Message = $"{transfer}: {conflict.Message}" };
         }
         if (transfer.Verb == TransferVerb.Give && world.Evidence.TryGetValue(source, out var remaining))
         {
@@ -649,7 +823,7 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
                 if (TryReadField(reference.Path, world, bindings, out var field, out _))
                     return field is AtomItem atom ? NumericValue.Parse(atom.Value) : null;
                 var text = bindings.TryGetValue(reference.Path, out var local)
-                    ? (local as AtomItem)?.Value : world.Values.GetValueOrDefault(ResolvePath(reference.Path, bindings));
+                    ? (local as AtomItem)?.Value : world.Value(ResolvePath(reference.Path, bindings));
                 return text is null ? null : NumericValue.Parse(text);
             case NumericSum sum:
                 if (EvaluateNumber(sum.First, world, bindings) is not { } total) return null;
@@ -749,6 +923,9 @@ internal sealed class Evaluator(CheckedModule module, bool trace)
         call with { Arguments = call.Arguments.Select(argument => Resolve(argument, bindings)).ToArray() };
 
     private static Failure Error(Source at, string message) => new(at, Verdict.Error, message);
+
+    private static Failure Conflict(Source at, EvidenceConflict conflict) =>
+        new(at, conflict.Contradictory ? Verdict.False : Verdict.Error, conflict.Message);
 
     private void Fail(Execution scope, Failure failure)
     {

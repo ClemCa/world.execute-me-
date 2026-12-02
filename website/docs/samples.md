@@ -16,12 +16,12 @@ What the narrator can prove is that they’re trapped in love. They still can’
 
 ## Theorem examples
 
-Use `check` for the theorems. Use `run` to also test the final claim against the sample data.
+Use `check` for the theorems. Use `run` to also test the final assertion against the sample data.
 
 | Program | What to look for |
 | --- | --- |
 | [Cogito](https://github.com/ClemCa/world.execute-me-/blob/main/examples/cogito.world) | `some owner where thinks(owner, t)` proves a thought has a thinker without naming one. A separate concrete fact identifies `i` as a thinker. |
-| [Connected components](https://github.com/ClemCa/world.execute-me-/blob/main/examples/components.world) | Two vertices are connected if each reaches the other. The theorems establish reflexivity on vertices, symmetry, and transitivity. Try removing the return edge `edge(c, a)`: the general proofs still check, but the concrete claim no longer holds. |
+| [Connected components](https://github.com/ClemCa/world.execute-me-/blob/main/examples/components.world) | Two vertices are connected if each reaches the other. The theorems establish reflexivity on vertices, symmetry, and transitivity. Try removing the return edge `edge(c, a)`: the general proofs still check, but the concrete assertion fails. |
 | [Election fairness](https://github.com/ClemCa/world.execute-me-/blob/main/examples/election.world) | Does a majority rule treat voters and candidates equally? For all eight ways three voters can vote for Ada or Ben, `voter_anonymity` checks that reordering the ballots preserves the winner, and `candidate_neutrality` checks that swapping the candidates' names swaps the winner. |
 
 ```powershell

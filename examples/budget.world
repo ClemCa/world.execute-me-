@@ -9,6 +9,6 @@ action purchase():
 
 when can(purchase()):
     purchase()
-    claim(balance + price == 100)
+    assert(balance + price == 100)
 
-claim(balance >= 0)
+assert(balance >= 0)
