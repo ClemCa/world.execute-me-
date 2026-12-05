@@ -23,13 +23,15 @@ world graph:
     theorem symmetric(x, y):
         given connected(x, y)
         prove connected(y, x)
-    theorem transitive(x, y, z):
+    theorem transitive(x, y, z, alpha):
         given connected(x, y)
         given connected(y, z)
-        prove connected(x, z)
+        given connected(z, alpha)
+        prove connected(x, alpha)
 
     given edge(a, b)
     given edge(b, c)
-    given edge(c, a)
+    given edge(c, d)
+    given edge(d, a)
 
-assert(connected(a, c))
+assert(connected(a, d))
