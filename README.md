@@ -60,3 +60,7 @@ cd website
 npm ci
 npm start
 ```
+
+## License
+
+[GLWTS Public License](LICENSE)
